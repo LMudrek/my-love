@@ -1,0 +1,42 @@
+/* Central do Casal — MVP 1. Paleta e tipos do mood board to-my-love. */
+:root {
+  --navy: #1b3a5c;
+  --blue: #3d6d99;
+  --cream: #f6f1e4;
+  --warm-white: #fffdf7;
+  --gold: #a9852f;
+  --beige: #c9c0a6;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--cream);
+  color: var(--navy);
+  font-family: 'EB Garamond', Georgia, serif;
+  font-size: 18px;
+  line-height: 1.5;
+}
+
+h1,
+h2,
+h3 {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-weight: 500;
+  color: var(--navy);
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--navy);
+  outline-offset: 2px;
+}
+
+img {
+  max-width: 100%;
+}
