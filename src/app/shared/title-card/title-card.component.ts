@@ -1,0 +1,262 @@
+import { Component, inject, input } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { PEOPLE, TitleItem } from '../../core/models';
+import { StoreService } from '../../core/services/store.service';
+import { StarRatingComponent } from '../star-rating/star-rating.component';
+
+/** Um título na lista: pôster, quem marcou, status e notas de 1 a 5. */
+@Component({
+  selector: 'app-title-card',
+  imports: [FormsModule, StarRatingComponent],
+  template: `
+    <article class="card" [class.together]="isTogether()">
+      @if (item().posterUrl) {
+        <img class="poster" [src]="item().posterUrl" [alt]="'Pôster de ' + item().title" loading="lazy" />
+      }
+      <div class="body">
+        <h3>{{ item().title }}</h3>
+        <p class="meta">
+          {{ item().kind === 'filme' ? 'Filme' : 'Série' }}
+          @if (item().year) {
+            · {{ item().year }}
+          }
+          · {{ item().source === 'manual' ? 'Adicionado manual' : 'via ' + (item().source === 'tvmaze' ? 'TVMaze' : 'TMDB') }}
+        </p>
+        @if (item().synopsis) {
+          <p class="synopsis">{{ item().synopsis }}</p>
+        }
+        <label class="where">
+          Onde assistir
+          <input
+            type="text"
+            placeholder="Ex.: Netflix, Prime Video…"
+            [ngModel]="item().whereToWatch ?? ''"
+            (ngModelChange)="store.setTitleWhereToWatch(item().id, $event)"
+          />
+        </label>
+
+        <div class="wanted">
+          <button
+            type="button"
+            class="want leo"
+            [class.on]="item().wantedBy.includes('leonardo')"
+            [attr.aria-pressed]="item().wantedBy.includes('leonardo')"
+            (click)="store.toggleTitleWanted(item().id, 'leonardo')"
+          >
+            {{ item().wantedBy.includes('leonardo') ? '✓ Leo quer' : 'Leo quer ver' }}
+          </button>
+          <button
+            type="button"
+            class="want julia"
+            [class.on]="item().wantedBy.includes('julia')"
+            [attr.aria-pressed]="item().wantedBy.includes('julia')"
+            (click)="store.toggleTitleWanted(item().id, 'julia')"
+          >
+            {{ item().wantedBy.includes('julia') ? '✓ Júlia quer' : 'Júlia quer ver' }}
+          </button>
+        </div>
+
+        <div class="status-row">
+          <label>
+            Status
+            <select
+              [ngModel]="item().status"
+              (ngModelChange)="store.setTitleStatus(item().id, $event)"
+            >
+              <option value="quero">Quero ver</option>
+              <option value="assistindo">Assistindo</option>
+              <option value="assistido">Já vimos</option>
+            </select>
+          </label>
+          <button type="button" class="remove" (click)="store.removeTitle(item().id)">
+            Remover
+          </button>
+        </div>
+
+        @if (item().status === 'assistido') {
+          <div class="ratings">
+            <div>
+              <span class="rating-label" [style.color]="people.leonardo.color">Nota do Leo</span>
+              <app-star-rating
+                [value]="item().ratingLeonardo"
+                label="Nota do Leonardo"
+                (rated)="store.setTitleRating(item().id, 'leonardo', $event)"
+              />
+            </div>
+            <div>
+              <span class="rating-label" [style.color]="people.julia.color">Nota da Júlia</span>
+              <app-star-rating
+                [value]="item().ratingJulia"
+                label="Nota da Júlia"
+                (rated)="store.setTitleRating(item().id, 'julia', $event)"
+              />
+            </div>
+          </div>
+        }
+      </div>
+    </article>
+  `,
+  styles: [
+    `
+      .card {
+        display: flex;
+        gap: 16px;
+        background: #fffdf7;
+        border: 1px solid #c9c0a6;
+        border-radius: 6px;
+        padding: 16px;
+        position: relative;
+      }
+      .card.together {
+        border: 2px solid #a9852f;
+      }
+      .card::before,
+      .card::after {
+        content: '';
+        position: absolute;
+        width: 10px;
+        height: 10px;
+        border-color: #a9852f;
+        border-style: solid;
+      }
+      .card::before {
+        top: -1px;
+        left: -1px;
+        border-width: 2px 0 0 2px;
+      }
+      .card::after {
+        bottom: -1px;
+        right: -1px;
+        border-width: 0 2px 2px 0;
+      }
+      .poster {
+        width: 84px;
+        height: 126px;
+        object-fit: cover;
+        border-radius: 4px;
+        flex-shrink: 0;
+      }
+      .body {
+        flex: 1;
+        min-width: 0;
+      }
+      h3 {
+        margin: 0 0 4px;
+        font-size: 22px;
+      }
+      .meta {
+        color: #3d6d99;
+        margin: 0 0 8px;
+        font-size: 15px;
+      }
+      .synopsis {
+        margin: 0 0 12px;
+        display: -webkit-box;
+        -webkit-line-clamp: 3;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+      .where {
+        display: block;
+        font-size: 14px;
+        color: #3d6d99;
+        margin-bottom: 12px;
+      }
+      .where input,
+      .status-row select {
+        display: block;
+        width: 100%;
+        margin-top: 4px;
+        padding: 10px 12px;
+        font-family: inherit;
+        font-size: 16px;
+        border: 1px solid #c9c0a6;
+        border-radius: 6px;
+        background: #fffdf7;
+        color: #1b3a5c;
+      }
+      .wanted {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+      .want {
+        min-height: 44px;
+        padding: 8px 16px;
+        border-radius: 999px;
+        border: 2px solid;
+        background: transparent;
+        cursor: pointer;
+        font-family: inherit;
+        font-size: 16px;
+      }
+      .want.leo {
+        border-color: #1b3a5c;
+        color: #1b3a5c;
+      }
+      .want.leo.on {
+        background: #1b3a5c;
+        color: #fffdf7;
+      }
+      .want.julia {
+        border-color: #a9852f;
+        color: #a9852f;
+      }
+      .want.julia.on {
+        background: #a9852f;
+        color: #fffdf7;
+      }
+      .status-row {
+        display: flex;
+        gap: 12px;
+        align-items: end;
+      }
+      .status-row label {
+        flex: 1;
+        font-size: 14px;
+        color: #3d6d99;
+      }
+      .remove {
+        background: none;
+        border: none;
+        color: #3d6d99;
+        cursor: pointer;
+        min-height: 44px;
+        padding: 0 8px;
+        font-size: 15px;
+        text-decoration: underline;
+      }
+      .ratings {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px;
+        margin-top: 12px;
+        padding-top: 12px;
+        border-top: 1px solid #c9c0a6;
+      }
+      .rating-label {
+        font-size: 14px;
+      }
+      @media (max-width: 520px) {
+        .card {
+          flex-direction: column;
+        }
+        .poster {
+          width: 100%;
+          height: 180px;
+        }
+      }
+    `,
+  ],
+})
+export class TitleCardComponent {
+  readonly item = input.required<TitleItem>();
+  protected readonly store = inject(StoreService);
+  protected readonly people = PEOPLE;
+
+  protected isTogether(): boolean {
+    const w = this.item().wantedBy;
+    return w.includes('leonardo') && w.includes('julia');
+  }
+}
