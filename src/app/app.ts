@@ -1,5 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import { StoreService } from './core/services/store.service';
+import { SyncService } from './core/services/sync.service';
+import { CoupleComponent } from './features/couple/couple.component';
 import { RolesComponent } from './features/roles/roles.component';
 import { TitlesComponent } from './features/titles/titles.component';
 
@@ -8,7 +10,7 @@ type Tab = 'titles' | 'roles';
 /** Central do Casal — MVP 1: Vamos fazer juntos. Sem conta, sem senha. */
 @Component({
   selector: 'app-root',
-  imports: [TitlesComponent, RolesComponent],
+  imports: [TitlesComponent, RolesComponent, CoupleComponent],
   template: `
     <div class="awning" aria-hidden="true"></div>
     <header class="hero">
@@ -41,6 +43,7 @@ type Tab = 'titles' | 'roles';
     </nav>
 
     <main>
+      <app-couple />
       @if (tab() === 'titles') {
         <app-titles />
       } @else {
@@ -49,7 +52,14 @@ type Tab = 'titles' | 'roles';
     </main>
 
     <footer>
-      <p>Feito com o tempo, juntos · Os dados ficam só neste navegador</p>
+      <p>
+        Feito com o tempo, juntos ·
+        {{
+          sync.mode() === 'cloud'
+            ? 'sincronizado na nossa central'
+            : 'Os dados ficam só neste navegador'
+        }}
+      </p>
       <button type="button" class="link" (click)="exportData()">Exportar meus dados</button>
       <button type="button" class="link danger" (click)="clear()">Apagar tudo</button>
     </footer>
@@ -163,6 +173,8 @@ type Tab = 'titles' | 'roles';
 export class App {
   protected readonly tab = signal<Tab>('titles');
   private readonly store = inject(StoreService);
+  /** Instancia o SyncService (providedIn root é lazy — sem isso ele nunca liga). */
+  protected readonly sync = inject(SyncService);
 
   protected exportData(): void {
     const data = JSON.stringify(
