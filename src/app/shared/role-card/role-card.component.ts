@@ -1,0 +1,177 @@
+import { CurrencyPipe } from '@angular/common';
+import { Component, inject, input } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { RoleItem } from '../../core/models';
+import { StoreService } from '../../core/services/store.service';
+
+/** Um rolê na lista: tipo, lugar, custo, data, quem marcou e status. */
+@Component({
+  selector: 'app-role-card',
+  imports: [FormsModule, CurrencyPipe],
+  template: `
+    <article class="card" [class.together]="isTogether()">
+      <div class="body">
+        <h3>{{ item().title }}</h3>
+        <p class="meta">
+          {{ item().type }}
+          @if (item().place) {
+            · {{ item().place }}
+          }
+          @if (item().costBRL !== undefined) {
+            · {{ item().costBRL | currency: 'BRL' }}
+          }
+          @if (item().date) {
+            · {{ item().date }}
+          }
+        </p>
+        <div class="wanted">
+          <button
+            type="button"
+            class="want leo"
+            [class.on]="item().wantedBy.includes('leonardo')"
+            [attr.aria-pressed]="item().wantedBy.includes('leonardo')"
+            (click)="store.toggleRoleWanted(item().id, 'leonardo')"
+          >
+            {{ item().wantedBy.includes('leonardo') ? '✓ Leo quer' : 'Leo quer ir' }}
+          </button>
+          <button
+            type="button"
+            class="want julia"
+            [class.on]="item().wantedBy.includes('julia')"
+            [attr.aria-pressed]="item().wantedBy.includes('julia')"
+            (click)="store.toggleRoleWanted(item().id, 'julia')"
+          >
+            {{ item().wantedBy.includes('julia') ? '✓ Júlia quer' : 'Júlia quer ir' }}
+          </button>
+        </div>
+        <div class="status-row">
+          <label>
+            Status
+            <select [ngModel]="item().status" (ngModelChange)="store.setRoleStatus(item().id, $event)">
+              <option value="ideia">Ideia</option>
+              <option value="fazendo">Fazendo</option>
+              <option value="feito">Já fomos</option>
+            </select>
+          </label>
+          <button type="button" class="remove" (click)="store.removeRole(item().id)">Remover</button>
+        </div>
+      </div>
+    </article>
+  `,
+  styles: [
+    `
+      .card {
+        background: #fffdf7;
+        border: 1px solid #c9c0a6;
+        border-radius: 6px;
+        padding: 16px;
+        position: relative;
+      }
+      .card.together {
+        border: 2px solid #a9852f;
+      }
+      .card::before,
+      .card::after {
+        content: '';
+        position: absolute;
+        width: 10px;
+        height: 10px;
+        border-color: #a9852f;
+        border-style: solid;
+      }
+      .card::before {
+        top: -1px;
+        left: -1px;
+        border-width: 2px 0 0 2px;
+      }
+      .card::after {
+        bottom: -1px;
+        right: -1px;
+        border-width: 0 2px 2px 0;
+      }
+      h3 {
+        margin: 0 0 4px;
+        font-size: 22px;
+      }
+      .meta {
+        color: #3d6d99;
+        margin: 0 0 12px;
+        font-size: 15px;
+        text-transform: capitalize;
+      }
+      .wanted {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+      .want {
+        min-height: 44px;
+        padding: 8px 16px;
+        border-radius: 999px;
+        border: 2px solid;
+        background: transparent;
+        cursor: pointer;
+        font-family: inherit;
+        font-size: 16px;
+      }
+      .want.leo {
+        border-color: #1b3a5c;
+        color: #1b3a5c;
+      }
+      .want.leo.on {
+        background: #1b3a5c;
+        color: #fffdf7;
+      }
+      .want.julia {
+        border-color: #a9852f;
+        color: #a9852f;
+      }
+      .want.julia.on {
+        background: #a9852f;
+        color: #fffdf7;
+      }
+      .status-row {
+        display: flex;
+        gap: 12px;
+        align-items: end;
+      }
+      .status-row label {
+        flex: 1;
+        font-size: 14px;
+        color: #3d6d99;
+      }
+      .status-row select {
+        display: block;
+        width: 100%;
+        margin-top: 4px;
+        padding: 10px 12px;
+        font-family: inherit;
+        font-size: 16px;
+        border: 1px solid #c9c0a6;
+        border-radius: 6px;
+        background: #fffdf7;
+        color: #1b3a5c;
+      }
+      .remove {
+        background: none;
+        border: none;
+        color: #3d6d99;
+        cursor: pointer;
+        min-height: 44px;
+        padding: 0 8px;
+        font-size: 15px;
+        text-decoration: underline;
+      }
+    `,
+  ],
+})
+export class RoleCardComponent {
+  readonly item = input.required<RoleItem>();
+  protected readonly store = inject(StoreService);
+
+  protected isTogether(): boolean {
+    const w = this.item().wantedBy;
+    return w.includes('leonardo') && w.includes('julia');
+  }
+}
