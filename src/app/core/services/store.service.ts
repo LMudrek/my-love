@@ -1,4 +1,5 @@
 import { computed, effect, Injectable, signal } from '@angular/core';
+import { SyncState } from '../cloud/sync-logic';
 import { deriveRoleLists, deriveTitleLists } from '../logic';
 import {
   newId,
@@ -17,16 +18,18 @@ const STORAGE_KEY = 'central-do-casal-mvp1-v1';
 interface StoredState {
   titles: TitleItem[];
   roles: RoleItem[];
+  /** Tombstones de exclusão — sem eles, um item apagado ressuscita no merge. */
+  deleted: SyncState['deleted'];
 }
 
 function load(): StoredState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { titles: [], roles: [] };
+    if (!raw) return { titles: [], roles: [], deleted: [] };
     const parsed = JSON.parse(raw) as StoredState;
-    return { titles: parsed.titles ?? [], roles: parsed.roles ?? [] };
+    return { titles: parsed.titles ?? [], roles: parsed.roles ?? [], deleted: parsed.deleted ?? [] };
   } catch {
-    return { titles: [], roles: [] };
+    return { titles: [], roles: [], deleted: [] };
   }
 }
 
@@ -88,13 +91,19 @@ export class StoreService {
   }
 
   removeTitle(id: string): void {
-    this.state.update((s) => ({ ...s, titles: s.titles.filter((t) => t.id !== id) }));
+    this.state.update((s) => ({
+      ...s,
+      titles: s.titles.filter((t) => t.id !== id),
+      deleted: [...s.deleted, { id, kind: 'title' as const, deletedAt: Date.now() }],
+    }));
   }
 
   private updateTitle(id: string, fn: (t: TitleItem) => TitleItem): void {
     this.state.update((s) => ({
       ...s,
-      titles: s.titles.map((t) => (t.id === id ? fn(t) : t)),
+      titles: s.titles.map((t) =>
+        t.id === id ? { ...fn(t), updatedAt: Date.now() } : t,
+      ),
     }));
   }
 
@@ -126,14 +135,63 @@ export class StoreService {
   }
 
   removeRole(id: string): void {
-    this.state.update((s) => ({ ...s, roles: s.roles.filter((r) => r.id !== id) }));
+    this.state.update((s) => ({
+      ...s,
+      roles: s.roles.filter((r) => r.id !== id),
+      deleted: [...s.deleted, { id, kind: 'role' as const, deletedAt: Date.now() }],
+    }));
   }
 
   private updateRole(id: string, fn: (r: RoleItem) => RoleItem): void {
     this.state.update((s) => ({
       ...s,
-      roles: s.roles.map((r) => (r.id === id ? fn(r) : r)),
+      roles: s.roles.map((r) => (r.id === id ? { ...fn(r), updatedAt: Date.now() } : r)),
     }));
+  }
+
+  // ---- Sincronização / migração ----
+
+  /** Estado completo (títulos + rolês + tombstones) para sync e export. */
+  exportState(): SyncState {
+    const s = this.state();
+    return { titles: s.titles, roles: s.roles, deleted: s.deleted };
+  }
+
+  /** Substitui o estado local pelo estado vindo da nuvem (após merge). */
+  replaceAll(state: SyncState): void {
+    this.state.set({ titles: state.titles, roles: state.roles, deleted: state.deleted });
+  }
+
+  /**
+   * Importa o JSON do MVP 1 ({titles, roles}) sem duplicar: upsert por id,
+   * vence a versão com maior updatedAt. Usado na migração para a nuvem.
+   */
+  importJson(data: { titles?: TitleItem[]; roles?: RoleItem[] }): { titles: number; roles: number } {
+    const now = Date.now();
+    const upsert = <T extends { id: string; updatedAt?: number; createdAt: number }>(
+      current: T[],
+      incoming: T[] | undefined,
+    ): T[] => {
+      const byId = new Map(current.map((x) => [x.id, x]));
+      for (const item of incoming ?? []) {
+        const prev = byId.get(item.id);
+        const stamp = (x: T): number => x.updatedAt ?? x.createdAt;
+        if (!prev || stamp(item) >= stamp(prev)) {
+          byId.set(item.id, { ...item, updatedAt: item.updatedAt ?? now });
+        }
+      }
+      return [...byId.values()];
+    };
+    let addedTitles = 0;
+    let addedRoles = 0;
+    this.state.update((s) => {
+      const titles = upsert(s.titles, data.titles);
+      const roles = upsert(s.roles, data.roles);
+      addedTitles = titles.length - s.titles.length;
+      addedRoles = roles.length - s.roles.length;
+      return { ...s, titles, roles };
+    });
+    return { titles: addedTitles, roles: addedRoles };
   }
 
   /** Preenche o app com exemplos para ver a lógica funcionando. */
@@ -170,10 +228,10 @@ export class StoreService {
         createdAt: now,
       },
     ];
-    this.state.update((s) => ({ titles: [...titles, ...s.titles], roles: [...roles, ...s.roles] }));
+    this.state.update((s) => ({ ...s, titles: [...titles, ...s.titles], roles: [...roles, ...s.roles] }));
   }
 
   clearAll(): void {
-    this.state.set({ titles: [], roles: [] });
+    this.state.set({ titles: [], roles: [], deleted: [] });
   }
 }
