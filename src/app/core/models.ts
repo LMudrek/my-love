@@ -24,6 +24,8 @@ export interface TitleItem {
   ratingLeonardo?: number; // 1..5
   ratingJulia?: number; // 1..5
   createdAt: number;
+  /** Última edição — usado pelo merge de sincronização (last-write-wins). */
+  updatedAt?: number;
 }
 
 export type RoleType = 'jantar' | 'cinema' | 'em casa' | 'ao ar livre' | 'viagem curta';
@@ -41,6 +43,8 @@ export interface RoleItem {
   wantedBy: PersonId[];
   status: RoleStatus;
   createdAt: number;
+  /** Última edição — usado pelo merge de sincronização (last-write-wins). */
+  updatedAt?: number;
 }
 
 export interface TitleSearchResult {
