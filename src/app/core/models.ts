@@ -1,0 +1,69 @@
+export type PersonId = 'leonardo' | 'julia';
+
+export const PEOPLE: Record<PersonId, { name: string; short: string; color: string }> = {
+  leonardo: { name: 'Leonardo', short: 'Leo', color: '#1B3A5C' },
+  julia: { name: 'Júlia', short: 'Júlia', color: '#A9852F' },
+};
+
+export type TitleKind = 'filme' | 'serie';
+export type TitleStatus = 'quero' | 'assistindo' | 'assistido';
+export type TitleSource = 'tvmaze' | 'tmdb' | 'manual';
+
+export interface TitleItem {
+  id: string;
+  title: string;
+  kind: TitleKind;
+  year?: number;
+  posterUrl?: string;
+  synopsis?: string;
+  whereToWatch?: string;
+  source: TitleSource;
+  externalId?: string;
+  wantedBy: PersonId[];
+  status: TitleStatus;
+  ratingLeonardo?: number; // 1..5
+  ratingJulia?: number; // 1..5
+  createdAt: number;
+}
+
+export type RoleType = 'jantar' | 'cinema' | 'em casa' | 'ao ar livre' | 'viagem curta';
+export const ROLE_TYPES: RoleType[] = ['jantar', 'cinema', 'em casa', 'ao ar livre', 'viagem curta'];
+
+export type RoleStatus = 'ideia' | 'fazendo' | 'feito';
+
+export interface RoleItem {
+  id: string;
+  title: string;
+  type: RoleType;
+  place?: string;
+  costBRL?: number;
+  date?: string; // YYYY-MM-DD
+  wantedBy: PersonId[];
+  status: RoleStatus;
+  createdAt: number;
+}
+
+export interface TitleSearchResult {
+  externalId: string;
+  title: string;
+  kind: TitleKind;
+  year?: number;
+  posterUrl?: string;
+  synopsis?: string;
+  source: TitleSource;
+}
+
+export function newId(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
+  return `id-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+export function toggleWanted(wantedBy: PersonId[], person: PersonId): PersonId[] {
+  return wantedBy.includes(person)
+    ? wantedBy.filter((p) => p !== person)
+    : [...wantedBy, person];
+}
+
+export function isTogether(wantedBy: PersonId[]): boolean {
+  return wantedBy.includes('leonardo') && wantedBy.includes('julia');
+}
