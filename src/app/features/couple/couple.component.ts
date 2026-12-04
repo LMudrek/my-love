@@ -1,0 +1,240 @@
+import { Component, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { isValidInviteCode } from '../../core/cloud/sync-logic';
+import { PersonId } from '../../core/models';
+import { StoreService } from '../../core/services/store.service';
+import { SyncService } from '../../core/services/sync.service';
+
+/**
+ * Nossa central — criar ou entrar com código de convite.
+ * Só aparece quando o Worker está configurado (environment.workerUrl).
+ * Sem Worker, o app é o MVP 1 puro e esta seção nem é renderizada.
+ */
+@Component({
+  selector: 'app-couple',
+  imports: [FormsModule],
+  template: `
+    @if (sync.enabled) {
+      <section class="couple" aria-labelledby="couple-heading">
+        <h2 id="couple-heading">Nossa central</h2>
+
+        @if (sync.mode() === 'cloud' && sync.session()) {
+          <p class="status">
+            Conectado à central · código <strong>{{ sync.session()!.code }}</strong>
+            · {{ sync.status() === 'offline' ? 'sem conexão — guardando local' : sync.status() === 'error' ? 'erro de sincronização — tentando de novo' : sync.status() === 'syncing' ? 'sincronizando…' : 'sincronizado' }}
+          </p>
+          <p class="hint">Compartilhe o código com o outro — só vocês dois veem esta central.</p>
+          <div class="row">
+            <button type="button" class="primary" (click)="syncNow()">Sincronizar agora</button>
+            <button type="button" class="link" (click)="leave()">Sair da central</button>
+          </div>
+        } @else {
+          <p class="intro">
+            Crie a central ou entre com o código do outro. Depois disso, o que
+            um marcar aparece para o outro em até 15 segundos.
+          </p>
+          @if (error()) {
+            <p class="state error" role="alert">{{ error() }}</p>
+          }
+          <label>
+            Quem é você aqui?
+            <select [(ngModel)]="person" name="person">
+              <option value="leonardo">Leonardo</option>
+              <option value="julia">Júlia</option>
+            </select>
+          </label>
+          <div class="row">
+            <button type="button" class="primary" (click)="create()" [disabled]="busy()">
+              {{ busy() ? 'Criando…' : 'Criar nossa central' }}
+            </button>
+          </div>
+          <form class="join" (submit)="join(); $event.preventDefault()">
+            <label>
+              Código de convite
+              <input
+                type="text"
+                [(ngModel)]="code"
+                name="code"
+                maxlength="6"
+                placeholder="Ex.: K7M2QX"
+                autocomplete="off"
+              />
+            </label>
+            <button type="submit" class="primary" [disabled]="busy() || code().trim().length !== 6">
+              Entrar com código
+            </button>
+          </form>
+          <label class="import">
+            Migrar dados antigos (JSON exportado do MVP 1)
+            <input type="file" accept="application/json" (change)="importFile($event)" />
+          </label>
+          @if (imported()) {
+            <p class="state" role="status">{{ imported() }}</p>
+          }
+        }
+      </section>
+    }
+  `,
+  styles: [
+    `
+      .couple {
+        background: #fffdf7;
+        border: 1px solid #c9c0a6;
+        border-radius: 6px;
+        padding: 16px;
+        margin: 16px 16px 0;
+      }
+      h2 {
+        font-size: 22px;
+        margin: 0 0 8px;
+      }
+      .intro,
+      .hint,
+      .status {
+        color: #3d6d99;
+      }
+      label {
+        display: block;
+        font-size: 14px;
+        color: #3d6d99;
+        margin: 12px 0;
+      }
+      input,
+      select {
+        display: block;
+        width: 100%;
+        margin-top: 4px;
+        padding: 12px;
+        font-family: inherit;
+        font-size: 16px;
+        border: 1px solid #c9c0a6;
+        border-radius: 6px;
+        background: #fffdf7;
+        color: #1b3a5c;
+      }
+      .primary {
+        min-height: 44px;
+        padding: 10px 20px;
+        border-radius: 999px;
+        border: 1.5px solid #a9852f;
+        background: transparent;
+        color: #a9852f;
+        font-family: 'EB Garamond', serif;
+        font-style: italic;
+        font-size: 17px;
+        cursor: pointer;
+      }
+      .primary:hover:not(:disabled) {
+        background: #a9852f;
+        color: #fffdf7;
+      }
+      .primary:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      .row {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+      .link {
+        background: none;
+        border: none;
+        color: #a9852f;
+        text-decoration: underline;
+        cursor: pointer;
+        font: inherit;
+        min-height: 44px;
+      }
+      .state {
+        padding: 12px;
+        border: 1px solid #c9c0a6;
+        border-radius: 6px;
+        background: #fffdf7;
+      }
+      .state.error {
+        border-color: #a9852f;
+      }
+      .import input {
+        border: none;
+        padding: 8px 0;
+      }
+    `,
+  ],
+})
+export class CoupleComponent {
+  protected readonly sync = inject(SyncService);
+  private readonly store = inject(StoreService);
+
+  protected readonly person = signal<PersonId>('leonardo');
+  protected readonly code = signal('');
+  protected readonly busy = signal(false);
+  protected readonly error = signal('');
+  protected readonly imported = signal('');
+
+  protected async create(): Promise<void> {
+    this.busy.set(true);
+    this.error.set('');
+    try {
+      const code = await this.sync.createCouple(this.person());
+      this.imported.set(`Central criada! Código: ${code} — compartilhe com o outro.`);
+    } catch {
+      this.error.set('Não consegui criar a central. Confira a conexão e tente de novo.');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected async join(): Promise<void> {
+    const code = this.code().trim().toUpperCase();
+    if (!isValidInviteCode(code)) {
+      this.error.set('Código inválido — são 6 letras/números, sem 0, O, 1 ou I.');
+      return;
+    }
+    this.busy.set(true);
+    this.error.set('');
+    try {
+      await this.sync.joinCouple(code, this.person());
+      this.code.set('');
+    } catch {
+      this.error.set('Não encontrei essa central. Confira o código e tente de novo.');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected syncNow(): void {
+    void this.sync.pullThenPush();
+  }
+
+  protected leave(): void {
+    if (confirm('Sair da central? Os dados continuam neste aparelho, só param de sincronizar.')) {
+      this.sync.leaveCouple();
+    }
+  }
+
+  protected importFile(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(String(reader.result)) as {
+          titles?: [];
+          roles?: [];
+        };
+        const added = this.store.importJson(data);
+        this.imported.set(
+          `Importado: ${added.titles} título(s) e ${added.roles} rolê(s) novo(s).`,
+        );
+        this.sync.notifyLocalChange();
+      } catch {
+        this.error.set('Esse arquivo não é um JSON válido do app.');
+      }
+    };
+    reader.readAsText(file);
+    input.value = '';
+  }
+}
