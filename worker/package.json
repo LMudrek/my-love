@@ -1,0 +1,1 @@
+{"devDependencies":{"typescript":"~5.9.2","wrangler":"^4.0.0"},"name":"central-do-casal-api","private":true,"scripts":{"db:migrate":"wrangler d1 migrations apply central-do-casal --remote","db:migrate:local":"wrangler d1 migrations apply central-do-casal --local","deploy":"wrangler deploy","dev":"wrangler dev","typecheck":"tsc --noEmit"},"version":"0.1.0"}
