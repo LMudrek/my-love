@@ -44,6 +44,22 @@ npm run build    # build de produção em dist/central-do-casal/browser
 Nada de chave inventada: sem chave, o TMDB fica desativado e o app usa
 TVMaze + cadastro manual.
 
+## Persistência compartilhada (Cloudflare — novo)
+Sem `workerUrl`, o app é o MVP 1 puro (só localStorage). Para sincronizar
+entre Leonardo e Júlia:
+1. Seguir `worker/README.md`: criar conta grátis na Cloudflare, D1
+   `central-do-casal`, publicar o Worker e anotar a URL.
+2. Colar a URL em `workerUrl` em `src/environments/environment.ts`.
+3. Abrir o app, criar a central ("Nossa central") e compartilhar o
+   código de 6 caracteres com o outro. O outro entra com o código.
+4. Opcional: ligar o Pages (ver `worker/README.md`, seção CI/CD) para
+   deploy automático a cada push na `main` + preview por PR.
+
+Como funciona: o Worker é o único que fala com o D1; cada membro tem
+um token guardado no navegador dele (no D1, só o SHA-256); toda query
+filtra por `couple_id`. Offline, o cache local + fila seguram as
+mudanças e sincronizam na reconexão. Polling de 15 s com a aba visível.
+
 ## Publicar no GitHub Pages (só no final, com o Leonardo)
 1. Criar um **repo novo** no GitHub do Leonardo (não usar o `to-my-love`).
 2. Subir este projeto para lá.
