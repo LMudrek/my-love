@@ -20,6 +20,10 @@ export interface TitleItem {
   source: TitleSource;
   externalId?: string;
   wantedBy: PersonId[];
+  /** Última marcação/desmarcação por pessoa (ms desde epoch). Permite o
+   * merge por campo de wantedBy: cada pessoa decide pelo seu carimbo mais
+   * recente, em vez de o item inteiro ser last-write-wins (B6). */
+  wantedAt?: Partial<Record<PersonId, number>>;
   status: TitleStatus;
   ratingLeonardo?: number; // 1..5
   ratingJulia?: number; // 1..5
@@ -41,6 +45,8 @@ export interface RoleItem {
   costBRL?: number;
   date?: string; // YYYY-MM-DD
   wantedBy: PersonId[];
+  /** Última marcação/desmarcação por pessoa (ms desde epoch) — ver TitleItem. */
+  wantedAt?: Partial<Record<PersonId, number>>;
   status: RoleStatus;
   createdAt: number;
   /** Última edição — usado pelo merge de sincronização (last-write-wins). */
@@ -66,6 +72,15 @@ export function toggleWanted(wantedBy: PersonId[], person: PersonId): PersonId[]
   return wantedBy.includes(person)
     ? wantedBy.filter((p) => p !== person)
     : [...wantedBy, person];
+}
+
+/** Carimba a última marcação/desmarcação de uma pessoa (B6). */
+export function toggleWantedAt(
+  wantedAt: Partial<Record<PersonId, number>> | undefined,
+  person: PersonId,
+  now: number,
+): Partial<Record<PersonId, number>> {
+  return { ...wantedAt, [person]: now };
 }
 
 export function isTogether(wantedBy: PersonId[]): boolean {
