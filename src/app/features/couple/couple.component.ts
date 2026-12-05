@@ -1,6 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { isValidInviteCode } from '../../core/cloud/sync-logic';
+import { classifyJoinFailure, hasLocalData, isJoinFailure, isValidInviteCode, normalizeInviteCode } from '../../core/cloud/sync-logic';
 import { PersonId } from '../../core/models';
 import { StoreService } from '../../core/services/store.service';
 import { SyncService } from '../../core/services/sync.service';
@@ -35,6 +35,11 @@ import { SyncService } from '../../core/services/sync.service';
           </p>
           @if (error()) {
             <p class="state error" role="alert">{{ error() }}</p>
+          }
+          @if (sync.sessionExpired()) {
+            <p class="state error" role="alert">
+              Sua sessão expirou — entre de novo com o código da central.
+            </p>
           }
           <label>
             Quem é você aqui?
@@ -187,9 +192,19 @@ export class CoupleComponent {
   }
 
   protected async join(): Promise<void> {
-    const code = this.code().trim().toUpperCase();
+    const code = normalizeInviteCode(this.code());
     if (!isValidInviteCode(code)) {
       this.error.set('Código inválido — são 6 letras/números, sem 0, O, 1 ou I.');
+      return;
+    }
+    // B7: entrar numa central mistura os dados locais com a central nova —
+    // avisa antes, para não ser surpresa.
+    if (
+      hasLocalData(this.store.exportState()) &&
+      !confirm(
+        'Você já tem títulos e rolês neste aparelho. Eles serão enviados para esta central. Continuar?',
+      )
+    ) {
       return;
     }
     this.busy.set(true);
@@ -197,8 +212,12 @@ export class CoupleComponent {
     try {
       await this.sync.joinCouple(code, this.person());
       this.code.set('');
-    } catch {
-      this.error.set('Não encontrei essa central. Confira o código e tente de novo.');
+    } catch (err) {
+      // H3: o erro já vem classificado por estágio (attemptJoin) — a
+      // mensagem diz o que realmente falhou, nunca "não encontrei essa
+      // central" quando o join deu certo e o sync falhou.
+      const failure = isJoinFailure(err) ? err : classifyJoinFailure('join', err);
+      this.error.set(failure.message);
     } finally {
       this.busy.set(false);
     }
@@ -224,6 +243,7 @@ export class CoupleComponent {
         const data = JSON.parse(String(reader.result)) as {
           titles?: [];
           roles?: [];
+          deleted?: { id: string; kind: 'title' | 'role'; deletedAt: number }[];
         };
         const added = this.store.importJson(data);
         this.imported.set(
