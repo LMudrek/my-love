@@ -39,6 +39,10 @@ interface SyncItem {
   id: string;
   updatedAt?: number;
   createdAt: number;
+  wantedBy?: string[];
+  wantedAt?: Record<string, number>;
+  ratingLeonardo?: number;
+  ratingJulia?: number;
   [key: string]: unknown;
 }
 interface SyncState {
@@ -88,7 +92,10 @@ function stamp(item: SyncItem): number {
   return item.updatedAt ?? item.createdAt;
 }
 
-/** Merge last-write-wins por id, respeitando tombstones (espelho de sync-logic.ts). */
+/** Merge por id, respeitando tombstones — e por campo (B6), espelho de
+ *  sync-logic.ts no front. Ver o comentário lá para as regras; resumo:
+ *  escalares last-write-wins, `wantedBy` por pessoa via `wantedAt`,
+ *  notas por pessoa preservadas, ordem local mantida (B11). */
 function mergeStates(local: SyncState, remote: SyncState): SyncState {
   const deletedById = new Map<string, number>();
   for (const d of [...local.deleted, ...remote.deleted]) {
@@ -100,9 +107,18 @@ function mergeStates(local: SyncState, remote: SyncState): SyncState {
       const tomb = deletedById.get(item.id);
       if (tomb !== undefined && tomb >= stamp(item)) continue;
       const prev = byId.get(item.id);
-      if (!prev || stamp(item) >= stamp(prev)) byId.set(item.id, item);
+      byId.set(item.id, prev ? mergeItemFields(prev, item) : item);
     }
-    return [...byId.values()].sort((x, y) => stamp(y) - stamp(x));
+    const ordered: SyncItem[] = [];
+    const seen = new Set<string>();
+    for (const item of [...a, ...b]) {
+      const merged = byId.get(item.id);
+      if (merged && !seen.has(item.id)) {
+        seen.add(item.id);
+        ordered.push(merged);
+      }
+    }
+    return ordered;
   };
   const titles = mergeItems(local.titles, remote.titles);
   const roles = mergeItems(local.roles, remote.roles);
@@ -116,6 +132,61 @@ function mergeStates(local: SyncState, remote: SyncState): SyncState {
       deletedAt,
     }));
   return { titles, roles, deleted };
+}
+
+function wantedStamp(item: SyncItem, person: string): number {
+  if (item.wantedAt?.[person] !== undefined) return item.wantedAt[person];
+  return item.wantedBy?.includes(person) ? stamp(item) : -1;
+}
+
+function mergeWanted(
+  a: SyncItem,
+  b: SyncItem,
+): { wantedBy: string[]; wantedAt: Record<string, number> } {
+  const wantedBy: string[] = [];
+  const wantedAt: Record<string, number> = {};
+  for (const person of ['leonardo', 'julia']) {
+    const sa = wantedStamp(a, person);
+    const sb = wantedStamp(b, person);
+    const best = Math.max(sa, sb);
+    if (best >= 0) wantedAt[person] = best;
+    const present =
+      sa === sb
+        ? (a.wantedBy?.includes(person) ?? false) || (b.wantedBy?.includes(person) ?? false)
+        : sa > sb
+          ? (a.wantedBy?.includes(person) ?? false)
+          : (b.wantedBy?.includes(person) ?? false);
+    if (present) wantedBy.push(person);
+  }
+  return { wantedBy, wantedAt };
+}
+
+function mergeItemFields(a: SyncItem, b: SyncItem): SyncItem {
+  const aStamp = stamp(a);
+  const bStamp = stamp(b);
+  const newer = bStamp >= aStamp ? b : a;
+  const older = newer === b ? a : b;
+  const merged: SyncItem = { ...older };
+  for (const [key, value] of Object.entries(newer)) {
+    if (value !== undefined) merged[key] = value;
+  }
+  for (const field of ['ratingLeonardo', 'ratingJulia'] as const) {
+    const av = a[field];
+    const bv = b[field];
+    if (av !== undefined && bv !== undefined) {
+      merged[field] = bStamp >= aStamp ? bv : av;
+    } else if (av !== undefined) {
+      merged[field] = av;
+    } else if (bv !== undefined) {
+      merged[field] = bv;
+    }
+  }
+  const { wantedBy, wantedAt } = mergeWanted(a, b);
+  merged.wantedBy = wantedBy;
+  merged.wantedAt = Object.keys(wantedAt).length > 0 ? wantedAt : undefined;
+  merged.updatedAt = Math.max(aStamp, bStamp);
+  merged.createdAt = Math.min(a.createdAt, b.createdAt);
+  return merged;
 }
 
 async function readState(db: D1Database, coupleId: string): Promise<SyncState> {
@@ -136,6 +207,24 @@ async function readState(db: D1Database, coupleId: string): Promise<SyncState> {
 
 async function writeState(db: D1Database, coupleId: string, state: SyncState): Promise<void> {
   const stmts: D1Prepared[] = [];
+  // B8: tombstones/deletes PRIMEIRO. Cada db.batch() é atômico (a doc
+  // oficial da Cloudflare garante: falha num statement aborta/rollback
+  // a sequência inteira), mas o estado é escrito em lotes de 50 — entre
+  // lotes não há atomicidade. Com os deletes primeiro, uma falha parcial
+  // só pode perder edições (o front mantém pushPending e tenta de novo),
+  // nunca ressuscitar um item apagado.
+  for (const d of state.deleted) {
+    stmts.push(
+      db
+        .prepare(
+          'INSERT INTO deleted (id, couple_id, kind, deleted_at) VALUES (?, ?, ?, ?) ' +
+            'ON CONFLICT(id, couple_id, kind) DO UPDATE SET deleted_at = excluded.deleted_at',
+        )
+        .bind(d.id, coupleId, d.kind, d.deletedAt),
+    );
+    const table = d.kind === 'title' ? 'titles' : 'roles';
+    stmts.push(db.prepare(`DELETE FROM ${table} WHERE id = ? AND couple_id = ?`).bind(d.id, coupleId));
+  }
   for (const t of state.titles) {
     stmts.push(
       db
@@ -155,18 +244,6 @@ async function writeState(db: D1Database, coupleId: string, state: SyncState): P
         )
         .bind(r.id, coupleId, JSON.stringify(r), stamp(r)),
     );
-  }
-  for (const d of state.deleted) {
-    stmts.push(
-      db
-        .prepare(
-          'INSERT INTO deleted (id, couple_id, kind, deleted_at) VALUES (?, ?, ?, ?) ' +
-            'ON CONFLICT(id, couple_id, kind) DO UPDATE SET deleted_at = excluded.deleted_at',
-        )
-        .bind(d.id, coupleId, d.kind, d.deletedAt),
-    );
-    const table = d.kind === 'title' ? 'titles' : 'roles';
-    stmts.push(db.prepare(`DELETE FROM ${table} WHERE id = ? AND couple_id = ?`).bind(d.id, coupleId));
   }
   // Em lotes de 50 (limite de queries por invocação no plano grátis).
   for (let i = 0; i < stmts.length; i += 50) {
@@ -264,10 +341,13 @@ async function handleCoupleJoin(db: D1Database, req: Request): Promise<Response>
     return json({ error: 'central não encontrada' }, 404);
   }
   const token = newToken();
+  // B5: INSERT simples, sem ON CONFLICT(couple_id, person) — cada join
+  // gera um token próprio e os tokens antigos da mesma pessoa continuam
+  // válidos (vários aparelhos com a mesma person). Depende da migração
+  // 0002, que remove o UNIQUE(couple_id, person). PENDENTE DE DEPLOY.
   await db
     .prepare(
-      'INSERT INTO couple_members (id, couple_id, person, token_hash, created_at) VALUES (?, ?, ?, ?, ?) ' +
-        'ON CONFLICT(couple_id, person) DO UPDATE SET token_hash = excluded.token_hash, created_at = excluded.created_at',
+      'INSERT INTO couple_members (id, couple_id, person, token_hash, created_at) VALUES (?, ?, ?, ?, ?)',
     )
     .bind(crypto.randomUUID(), couple.id, body.person, await sha256Hex(token), now)
     .run();
@@ -325,7 +405,7 @@ export default {
       }
       return withCors(json({ error: 'não encontrado' }, 404), req);
     } catch (err) {
-      return withCors(json({ error: 'erro interno', detail: String(err) }, 500), req);
+      return withCors(json({ error: 'erro interno' }, 500), req);
     }
   },
 };
