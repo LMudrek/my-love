@@ -1,1 +1,1 @@
-{"$schema":"https://developers.cloudflare.com/schemas/wrangler.jsonc","compatibility_date":"2026-12-04","d1_databases":[{"binding":"DB","database_id":"COLOQUE_O_DATABASE_ID_AQUI","database_name":"central-do-casal"}],"main":"src/index.ts","name":"central-do-casal-api"}
+{"$schema":"https://developers.cloudflare.com/schemas/wrangler.jsonc","compatibility_date":"2026-12-04","d1_databases":[{"binding":"DB","database_id":"8af15f7f-7a0f-4dfb-b278-4f7d7b60baf1","database_name":"central-do-casal"}],"main":"src/index.ts","name":"central-do-casal-api"}
