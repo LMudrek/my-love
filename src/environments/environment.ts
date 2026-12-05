@@ -13,5 +13,5 @@
  */
 export const environment = {
   tmdbApiKey: '',
-  workerUrl: '',
+  workerUrl: 'https://central-do-casal-api.leoonardomudrek.workers.dev',
 };
