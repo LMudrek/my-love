@@ -1,0 +1,253 @@
+// Harness compartilhado pelos testes unitários do motor de sync e pelos
+// passos BDD: timer falso (tempo virtual), servidor falso (merge como o
+// Worker) e "aparelhos" (um SyncEngine + um store em memória cada).
+// O `effect()` do aparelho simula o effect() do SyncService: dispara
+// notifyLocalChange() depois que o estado muda — inclusive quando a
+// mudança veio do próprio sync (é esse eco que alimentava o loop H1).
+import { clearAllState, mergeSyncStates } from '../../out-tsc/tests/cloud/sync-logic.js';
+import { SyncEngine } from '../../out-tsc/tests/cloud/sync-engine.js';
+import { HttpError } from '../../out-tsc/tests/cloud/sync-logic.js';
+
+export { HttpError };
+
+export function flush() {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+export async function flushAll(times = 5) {
+  for (let i = 0; i < times; i++) await flush();
+}
+
+export class FakeTimer {
+  constructor() {
+    this.now = 0;
+    this.timers = new Map();
+    this.nextId = 1;
+  }
+  setTimeout(fn, ms) {
+    const id = this.nextId++;
+    this.timers.set(id, { fn, at: this.now + ms });
+    return id;
+  }
+  clearTimeout(id) {
+    this.timers.delete(id);
+  }
+  /** Avança o relógio virtual, disparando os timers vencidos em ordem. */
+  advance(ms) {
+    const end = this.now + ms;
+    for (;;) {
+      let next = null;
+      for (const [id, t] of this.timers) {
+        if (t.at <= end && (!next || t.at < next.at)) next = { id, ...t };
+      }
+      if (!next) break;
+      this.now = next.at;
+      this.timers.delete(next.id);
+      next.fn();
+    }
+    this.now = end;
+  }
+  get pending() {
+    return this.timers.size;
+  }
+}
+
+export class FakeServer {
+  constructor() {
+    this.couples = new Map(); // code -> { state, members: Map<person, token> }
+    this.puts = 0;
+    this.gets = 0;
+    this.failNext = null; // erro a lançar na próxima chamada (ex.: HttpError 500)
+    this.offline = false; // quando true, tudo falha com TypeError (rede)
+    this.delayPut = null; // { promise, resolve } — PUT em voo até release()
+    this.delayGet = null; // idem para o GET
+  }
+
+  /** Arma um PUT em voo: a próxima chamada fica esperando até release(). */
+  armDelayPut() {
+    let resolve;
+    const promise = new Promise((r) => {
+      resolve = r;
+    });
+    this.delayPut = { promise, resolve };
+    return () => resolve();
+  }
+
+  /** Arma um GET em voo: a próxima chamada fica esperando até release(). */
+  armDelayGet() {
+    let resolve;
+    const promise = new Promise((r) => {
+      resolve = r;
+    });
+    this.delayGet = { promise, resolve };
+    return () => resolve();
+  }
+
+  create(person) {
+    // Um código distinto por central criada neste servidor.
+    const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+    const code = `K7M2Q${alphabet[this.couples.size % alphabet.length]}`;
+    const token = `token-${person}-${this.couples.size + 1}`;
+    const coupleId = `couple-${this.couples.size + 1}`;
+    this.couples.set(code, {
+      id: coupleId,
+      state: { titles: [], roles: [], deleted: [] },
+      members: new Map([[person, token]]),
+    });
+    return { code, token, coupleId };
+  }
+
+  join(code, person) {
+    this.maybeFail();
+    const couple = this.couples.get(code);
+    if (!couple) throw new HttpError(404, 'central não encontrada');
+    const token = `token-${person}-${couple.members.size + 1}`;
+    couple.members.set(person, token);
+    return { token, coupleId: couple.id };
+  }
+
+  tokenOwner(token) {
+    for (const couple of this.couples.values()) {
+      for (const [person, t] of couple.members) {
+        if (t === token) return { couple, person };
+      }
+    }
+    return null;
+  }
+
+  async get(token) {
+    this.gets++;
+    this.maybeFail();
+    const found = this.tokenOwner(token);
+    if (!found) throw new HttpError(401, 'não autorizado');
+    if (this.delayGet) {
+      const gate = this.delayGet;
+      this.delayGet = null;
+      await gate.promise;
+    }
+    return structuredClone(found.couple.state);
+  }
+
+  async put(token, state) {
+    this.puts++;
+    this.maybeFail();
+    const found = this.tokenOwner(token);
+    if (!found) throw new HttpError(401, 'não autorizado');
+    if (this.delayPut) {
+      const gate = this.delayPut;
+      this.delayPut = null;
+      await gate.promise;
+    }
+    found.couple.state = mergeSyncStates(state, found.couple.state);
+    return structuredClone(found.couple.state);
+  }
+
+  maybeFail() {
+    if (this.offline) throw new TypeError('Failed to fetch');
+    if (this.failNext) {
+      const err = this.failNext;
+      this.failNext = null;
+      throw err;
+    }
+  }
+}
+
+let nextId = 1;
+
+export function makeDevice(server, timer, person) {
+  const store = { titles: [], roles: [], deleted: [] };
+  const device = {
+    person,
+    store,
+    online: true,
+    session: null,
+    sessionExpired: false,
+    engine: null,
+    effect() {
+      device.engine.notifyLocalChange();
+    },
+    create() {
+      const { code, token, coupleId } = server.create(device.person);
+      device.session = { code, token, person: device.person, coupleId };
+      return code;
+    },
+    join(code) {
+      const { token, coupleId } = server.join(code, device.person);
+      device.session = { code, token, person: device.person, coupleId };
+      return device.session;
+    },
+    addTitle(titleText) {
+      const item = {
+        id: `id-${nextId++}`,
+        title: titleText,
+        kind: 'filme',
+        source: 'manual',
+        wantedBy: [],
+        status: 'quero',
+        createdAt: timer.now,
+      };
+      store.titles = [item, ...store.titles];
+      device.effect();
+      return item;
+    },
+    toggleWanted(id) {
+      store.titles = store.titles.map((t) =>
+        t.id === id
+          ? {
+              ...t,
+              wantedBy: t.wantedBy.includes(device.person)
+                ? t.wantedBy.filter((p) => p !== device.person)
+                : [...t.wantedBy, device.person],
+              wantedAt: { ...(t.wantedAt ?? {}), [device.person]: timer.now },
+              updatedAt: timer.now,
+            }
+          : t,
+      );
+      device.effect();
+    },
+    removeTitle(id) {
+      store.titles = store.titles.filter((t) => t.id !== id);
+      store.deleted = [...store.deleted, { id, kind: 'title', deletedAt: timer.now }];
+      device.effect();
+    },
+    clearAll() {
+      const cleared = clearAllState(store, timer.now);
+      store.titles = cleared.titles;
+      store.roles = cleared.roles;
+      store.deleted = cleared.deleted;
+      device.effect();
+    },
+    leave() {
+      device.engine.reset();
+      device.session = null;
+    },
+  };
+  device.engine = new SyncEngine({
+    getState: () => ({ titles: store.titles, roles: store.roles, deleted: store.deleted }),
+    applyState: (s) => {
+      store.titles = s.titles;
+      store.roles = s.roles;
+      store.deleted = s.deleted;
+    },
+    transport: {
+      // A sessão do aparelho usa `token`; a do attemptJoin (formato do
+      // app/Worker) usa `memberToken` — o transporte aceita os dois.
+      get: () => server.get(device.session?.token ?? device.session?.memberToken),
+      put: (state) => server.put(device.session?.token ?? device.session?.memberToken, state),
+    },
+    timer,
+    now: () => timer.now,
+    isOnline: () => device.online,
+    onSessionInvalid: () => {
+      device.sessionExpired = true;
+      device.session = null;
+    },
+  });
+  return device;
+}
+
+/** Avança o tempo virtual e deixa as promises do motor assentarem. */
+export async function advanceAndFlush(timer, ms) {
+  timer.advance(ms);
+  await flushAll();
+}
