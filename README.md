@@ -29,10 +29,31 @@ npm run build    # build de produção em dist/central-do-casal/browser
 ```
 
 ## Testes
-- Lógica pura em `src/app/core/logic.spec.ts` (Jasmine/Karma).
-  Verificada também fora do Karma com `tsc` + Node (não há Chrome nesta
-  VM para rodar o `ng test` — ver `tasks.md`).
-- `npm run build` precisa passar antes de qualquer publicação.
+```bash
+npm test            # roda TUDO: unit + contrato + BDD (Node puro, um comando)
+npm run test:unit     # só test/unit/   (node:test)
+npm run test:contract # só test/contract/ (node:test + fetch no Worker live)
+npm run test:bdd      # só test/bdd/    (runner BDD próprio, .feature em pt-BR)
+```
+
+- **Unit** (`test/unit/`): `node:test`, sem navegador. Testa lógica pura
+  (ex.: `src/app/core/logic.ts`, `sync-logic.ts`) importando o TS compilado
+  ou via `tsc` — ver `test/unit/README.md` quando a frente de testes
+  escrever os testes de comportamento.
+- **Contrato** (`test/contract/`): `node:test` + `fetch` do Node contra o
+  Worker publicado (`https://central-do-casal-api.leoonardomudrek.workers.dev`,
+  sobrescrevível com `WORKER_URL`). Não usa token da Cloudflare nem toca
+  no D1 — só endpoints públicos. Precisa de internet.
+- **BDD** (`test/bdd/`): `node test/bdd/run.mjs` lê `test/bdd/features/*.feature`
+  (Gherkin em pt-BR: `Funcionalidade`, `Cenário`, `Dado`/`Quando`/`Então`/`E`/`Mas`)
+  e executa os passos registrados em `test/bdd/steps/*.mjs`
+  (`export const steps = [{ match: /regex/, fn: async (ctx, ...grupos) => {} }]`).
+  Um passo sem definição falha o cenário com mensagem clara.
+- Lógica pura em `src/app/core/logic.spec.ts` (Jasmine/Karma) continua
+  existindo, mas **não há Chrome nesta VM: `ng test` não roda aqui**
+  (nem `npm run test:karma`). Rode-o numa máquina com Chrome.
+- `npm run build` e `npx tsc --noEmit` precisam passar antes de qualquer
+  publicação.
 
 ## Fonte externa — como ligar o TMDB depois
 1. Leonardo cria a conta gratuita em themoviedb.org e copia a chave.
@@ -60,16 +81,33 @@ um token guardado no navegador dele (no D1, só o SHA-256); toda query
 filtra por `couple_id`. Offline, o cache local + fila seguram as
 mudanças e sincronizam na reconexão. Polling de 15 s com a aba visível.
 
-## Publicar no GitHub Pages (só no final, com o Leonardo)
-1. Criar um **repo novo** no GitHub do Leonardo (não usar o `to-my-love`).
-2. Subir este projeto para lá.
-3. Build com base correta e publicar a pasta de saída:
-   ```bash
-   ng build --base-href /<nome-do-repo>/
-   ```
-   Publicar `dist/central-do-casal/browser` no GitHub Pages
-   (ou usar `angular-cli-ghpages`).
-4. Compartilhar o link com a Júlia.
+## CI/CD
+
+**Site oficial: https://my-love-4kk.pages.dev** (Cloudflare Pages — deploy
+automático a cada push na `main`, preview por PR). O endereço antigo
+https://lmudrek.github.io/my-love/ (GitHub Pages, app sem Worker) está
+**aposentado**: o workflow que publicava nele
+(`.github/workflows/deploy.yml`) foi removido; a remoção é reversível pelo
+histórico git (`git revert` do commit de remoção). Falta só o Leonardo
+desativar o Pages em Settings → Pages do repositório, para o site antigo
+sair do ar de vez — remover o workflow impede novos deploys, mas não apaga
+o site já publicado.
+
+**CI** (`.github/workflows/test.yml`): roda em todo push e pull request na
+`main`, no runner `ubuntu-latest` com Node 24 — `npm ci`, `npm run build`,
+`npx tsc --noEmit -p tsconfig.spec.json` e `npm test` (unit + contrato +
+BDD, sem Chrome; `ng test` / Karma não rodam aqui — sem navegador — e
+ficam para o futuro). Os testes de contrato batem no Worker live, só em
+endpoints públicos, sem token; se só eles falharem, pode ser o Worker fora
+do ar — confira `GET /api/health` antes de culpar o código. Se qualquer
+passo falhar, o workflow fica vermelho. Ativar branch protection exigindo
+o CI verde é passo manual do Leonardo no GitHub.
+
+**Deploy do Worker por CI (futuro, não feito)**: hoje o Worker é publicado
+manualmente (ver `worker/README.md`). Para o CI publicar o Worker seria
+preciso um token de deploy da Cloudflare guardado como GitHub Secret (ex.:
+`CLOUDFLARE_API_TOKEN`) e um job de deploy no workflow — nenhum token foi
+criado nesta evolução.
 
 ## Estrutura
 ```

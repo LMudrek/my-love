@@ -6,7 +6,12 @@
     "start": "ng serve",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
-    "test": "ng test"
+    "test": "npm run test:unit && npm run test:contract && npm run test:bdd",
+    "test:unit": "npm run test:compile && node --test \"test/unit/**/*.test.mjs\"",
+    "test:contract": "node --test \"test/contract/**/*.test.mjs\"",
+    "test:bdd": "npm run test:compile && node test/bdd/run.mjs",
+    "test:karma": "ng test",
+    "test:compile": "npx tsc -p tsconfig.tests.json"
   },
   "prettier": {
     "printWidth": 100,
