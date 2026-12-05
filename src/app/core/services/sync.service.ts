@@ -1,6 +1,7 @@
 import { effect, Injectable, inject, signal } from '@angular/core';
 import { environment } from '../../../environments/environment';
-import { mergeSyncStates, SyncState } from '../cloud/sync-logic';
+import { HttpError, attemptJoin, normalizeInviteCode, SyncState } from '../cloud/sync-logic';
+import { SyncEngine } from '../cloud/sync-engine';
 import { PersonId } from '../models';
 import { StoreService } from './store.service';
 
@@ -34,6 +35,10 @@ function loadSession(): CoupleSession | null {
  * compartilhado: push com debounce após cada mudança + pull a cada 15 s
  * com a aba visível. Offline, as mudanças ficam no cache e o push é
  * tentado de novo quando a rede volta (flag pendingSync).
+ *
+ * A máquina de estados do sync (quando dar push, dedup, eco do effect)
+ * vive no SyncEngine puro (`core/cloud/sync-engine.ts`); este serviço é
+ * só a casca que liga o motor ao StoreService, ao `fetch` e aos sinais.
  */
 @Injectable({ providedIn: 'root' })
 export class SyncService {
@@ -44,15 +49,30 @@ export class SyncService {
   readonly status = signal<SyncStatus>('idle');
   readonly session = signal<CoupleSession | null>(loadSession());
   readonly lastSyncAt = signal<number | null>(null);
+  /** Verdadeiro quando o Worker respondeu 401: a sessão expirou (B5) e
+   * o usuário precisa entrar de novo com o código. */
+  readonly sessionExpired = signal(false);
 
   private pollTimer: ReturnType<typeof setInterval> | null = null;
-  private pushTimer: ReturnType<typeof setTimeout> | null = null;
-  private pushPending = false;
-  private syncing = false;
-  private lastPushedJson = '';
+
+  /** O motor puro decide push/pull; aqui só ligamos store, fetch e sinais. */
+  private readonly engine = new SyncEngine({
+    getState: () => this.store.exportState(),
+    applyState: (state) => this.store.replaceAll(state),
+    transport: {
+      get: () => this.callJson<SyncState>('/api/sync', 'GET'),
+      put: (state) => this.callJson<SyncState>('/api/sync', 'PUT', state),
+    },
+    onSessionInvalid: () => this.handleSessionInvalid(),
+    onStatus: (status) => this.status.set(status),
+    onSyncAt: (at) => this.lastSyncAt.set(at),
+    isOnline: () => navigator.onLine,
+  });
 
   constructor() {
     // Toda mudança local (após o carregamento inicial) agenda um push.
+    // O motor ignora o eco: a troca de estado vinda do próprio sync
+    // (replaceAll após pull/push) não é mudança local (H1).
     let firstRun = true;
     effect(() => {
       this.store.titles();
@@ -61,7 +81,7 @@ export class SyncService {
         firstRun = false;
         return;
       }
-      if (!this.syncing) this.notifyLocalChange();
+      this.engine.notifyLocalChange();
     });
     if (!this.enabled) return;
     if (this.session()) {
@@ -81,15 +101,18 @@ export class SyncService {
   /** Chamado pelo StoreService (via App) quando o estado local muda. */
   notifyLocalChange(): void {
     if (this.mode() !== 'cloud') return;
-    this.pushPending = true;
-    if (this.pushTimer) clearTimeout(this.pushTimer);
-    this.pushTimer = setTimeout(() => void this.push(), 1000);
+    this.engine.notifyLocalChange();
   }
 
   async createCouple(person: PersonId): Promise<string> {
-    const res = await this.call('/api/couple', 'POST', { person });
-    const data = (await res.json()) as { coupleId: string; code: string; memberToken: string };
+    const data = await this.callJson<{ coupleId: string; code: string; memberToken: string }>(
+      '/api/couple',
+      'POST',
+      { person },
+    );
     this.saveSession({ coupleId: data.coupleId, memberToken: data.memberToken, person, code: data.code });
+    this.engine.reset();
+    this.sessionExpired.set(false);
     this.mode.set('cloud');
     this.startPolling();
     await this.push();
@@ -97,16 +120,33 @@ export class SyncService {
   }
 
   async joinCouple(code: string, person: PersonId): Promise<void> {
-    const res = await this.call('/api/couple/join', 'POST', { code: code.trim().toUpperCase(), person });
-    const data = (await res.json()) as { coupleId: string; memberToken: string };
-    this.saveSession({ coupleId: data.coupleId, memberToken: data.memberToken, person, code: code.trim().toUpperCase() });
-    this.mode.set('cloud');
-    this.startPolling();
-    await this.pullThenPush();
+    const normalized = normalizeInviteCode(code);
+    const result = await attemptJoin(
+      {
+        callJoin: () =>
+          this.callJson<{ coupleId: string; memberToken: string }>('/api/couple/join', 'POST', {
+            code: normalized,
+            person,
+          }),
+        saveSession: (session) => this.saveSession(session),
+        onJoined: () => {
+          this.engine.reset();
+          this.sessionExpired.set(false);
+          this.mode.set('cloud');
+          this.startPolling();
+        },
+        syncAfterJoin: () => this.engine.pullThenPush(),
+        lastSyncError: () => this.engine.lastError,
+      },
+      normalized,
+      person,
+    );
+    if (!result.ok) throw result.failure;
   }
 
   leaveCouple(): void {
     this.stopPolling();
+    this.engine.reset();
     localStorage.removeItem(COUPLE_KEY);
     this.session.set(null);
     this.mode.set('local');
@@ -114,51 +154,18 @@ export class SyncService {
   }
 
   async pullThenPush(): Promise<void> {
-    await this.pull();
-    await this.push();
+    if (this.mode() !== 'cloud') return;
+    await this.engine.pullThenPush();
   }
 
   async pull(): Promise<void> {
-    if (this.mode() !== 'cloud' || this.syncing) return;
-    this.syncing = true;
-    this.status.set('syncing');
-    try {
-      const res = await this.call('/api/sync', 'GET');
-      const remote = (await res.json()) as SyncState;
-      const merged = mergeSyncStates(this.store.exportState(), remote);
-      this.store.replaceAll(merged);
-      this.lastSyncAt.set(Date.now());
-      this.status.set('idle');
-    } catch {
-      this.status.set(navigator.onLine === false ? 'offline' : 'error');
-    } finally {
-      this.syncing = false;
-    }
-    // Havia escrita local pendente (push falhou antes): tenta de novo agora.
-    if (this.pushPending) void this.push();
+    if (this.mode() !== 'cloud') return;
+    await this.engine.pull();
   }
 
   async push(): Promise<void> {
-    if (this.mode() !== 'cloud' || this.syncing) return;
-    const state = this.store.exportState();
-    const json = JSON.stringify(state);
-    if (json === this.lastPushedJson && !this.pushPending) return;
-    this.syncing = true;
-    this.status.set('syncing');
-    try {
-      const res = await this.call('/api/sync', 'PUT', state);
-      const merged = (await res.json()) as SyncState;
-      this.store.replaceAll(merged);
-      this.lastPushedJson = JSON.stringify(this.store.exportState());
-      this.pushPending = false;
-      this.lastSyncAt.set(Date.now());
-      this.status.set('idle');
-    } catch {
-      this.pushPending = true;
-      this.status.set(navigator.onLine === false ? 'offline' : 'error');
-    } finally {
-      this.syncing = false;
-    }
+    if (this.mode() !== 'cloud') return;
+    await this.engine.push();
   }
 
   private saveSession(session: CoupleSession): void {
@@ -168,6 +175,21 @@ export class SyncService {
       // Sem storage, a sessão vive só em memória nesta aba.
     }
     this.session.set(session);
+  }
+
+  /**
+   * 401 do Worker (B5): o token não vale mais — outra entrada com a
+   * mesma person num 2º aparelho (até o deploy da migração 0002) ou
+   * sessão revogada. Derruba a sessão local e avisa a UI para pedir
+   * re-entrada; os dados locais ficam no aparelho.
+   */
+  private handleSessionInvalid(): void {
+    this.stopPolling();
+    localStorage.removeItem(COUPLE_KEY);
+    this.session.set(null);
+    this.mode.set('local');
+    this.status.set('error');
+    this.sessionExpired.set(true);
   }
 
   private startPolling(): void {
@@ -180,6 +202,11 @@ export class SyncService {
   private stopPolling(): void {
     if (this.pollTimer) clearInterval(this.pollTimer);
     this.pollTimer = null;
+  }
+
+  private async callJson<T>(path: string, method: string, body?: unknown): Promise<T> {
+    const res = await this.call(path, method, body);
+    return (await res.json()) as T;
   }
 
   private async call(path: string, method: string, body?: unknown): Promise<Response> {
@@ -196,7 +223,9 @@ export class SyncService {
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: controller.signal,
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      // H3: o erro carrega o status — sem ele, qualquer falha virava
+      // "não encontrei essa central" no componente.
+      if (!res.ok) throw new HttpError(res.status);
       return res;
     } finally {
       clearTimeout(timeout);
