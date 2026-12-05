@@ -1,0 +1,47 @@
+# CI — Central do Casal (REQ-12)
+# Roda em todo push e PR na main: build + tipos + suíte Node (npm test).
+# Sem segredos nem tokens: os testes de contrato batem só em endpoints
+# públicos do Worker live. Testes de navegador (ng test / Karma) NÃO
+# rodam aqui — não há Chrome no runner (nem na VM); ficam para o futuro.
+name: Testes (build + tipos + testes)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: Build, tipos e testes (Node 24)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v4
+
+      - name: Configurar Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Instalar dependências (npm ci)
+        run: npm ci
+
+      - name: Build de produção
+        run: npm run build
+
+      - name: Verificar tipos (app + testes + Worker)
+        run: npx tsc --noEmit -p tsconfig.app.json && npx tsc --noEmit -p tsconfig.tests.json && npx tsc --noEmit -p worker/tsconfig.json
+
+      - name: Rodar a suíte (npm test)
+        run: npm test
+
+      # Diagnóstico (orientação da skill gh-fix-ci): se qualquer passo
+      # acima falhar, este passo deixa no log como reproduzir localmente.
+      - name: Como reproduzir a falha localmente
+        if: failure()
+        run: |
+          echo "::error::CI falhou. Reproduza localmente com: npm ci && npm run build && npx tsc --noEmit -p tsconfig.app.json && npx tsc --noEmit -p tsconfig.tests.json && npx tsc --noEmit -p worker/tsconfig.json && npm test"
+          echo "O passo que falhou está acima, com o nome dele no log."
+          echo "Se falhou só o teste de contrato, pode ser o Worker live fora do ar — confira GET /api/health antes de culpar o código."
