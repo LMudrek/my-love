@@ -56,6 +56,32 @@ nem escrever nada. Toda query filtra por `couple_id` do token.
 4. O GitHub Pages (`lmudrek.github.io/my-love/`) continua no ar como
    fallback até o Leonardo confirmar a troca de URL.
 
+## Pendente de deploy (evolução testes-ci-cd, 04/12/2026)
+
+Código pronto no repo, **ainda não implantado** no Worker live (o deploy
+exige o dashboard/wrangler do Leonardo — nenhum token foi usado aqui):
+
+- **B5** — vários tokens por pessoa: migração
+  `migrations/0002_multi_token_per_person.sql` (remove o
+  `UNIQUE(couple_id, person)`) + join com `INSERT` simples em
+  `src/index.ts`. Até o deploy, entrar com a mesma pessoa num 2º
+  aparelho invalida o token do 1º; o front já detecta o 401 e pede
+  re-entrada.
+- **B6** — merge por campo no `mergeStates` (`src/index.ts`, espelho de
+  `src/app/core/cloud/sync-logic.ts`): `wantedBy` por pessoa via
+  `wantedAt` e notas por pessoa. Até o deploy, o Worker live ainda faz
+  last-write-wins do item inteiro.
+- **B8** — `writeState` ordenado (tombstones/deletes primeiro). Cada
+  `db.batch()` é atômico segundo a doc oficial da Cloudflare (falha num
+  statement aborta/rollback a sequência inteira); entre lotes de 50 não
+  há atomicidade, e a ordem nova faz uma falha parcial só perder edições
+  (o front tenta de novo), nunca ressuscitar itens apagados.
+
+Para implantar: `npm run db:migrate` (aplica a 0002 no D1 remoto) e
+`npm run deploy`. Depois, os dois testes de contrato marcados como
+`test.skip` ("pendente de deploy") em
+`app/test/contract/worker.test.mjs` devem ser habilitados e passar.
+
 ## Desenvolvimento local
 ```bash
 npm run dev          # wrangler dev (D1 local com --local no migrate)
