@@ -1,4 +1,5 @@
 import { Component, inject, signal } from '@angular/core';
+import { syncFooterText } from './core/cloud/sync-logic';
 import { StoreService } from './core/services/store.service';
 import { SyncService } from './core/services/sync.service';
 import { CoupleComponent } from './features/couple/couple.component';
@@ -54,11 +55,7 @@ type Tab = 'titles' | 'roles';
     <footer>
       <p>
         Feito com o tempo, juntos ·
-        {{
-          sync.mode() === 'cloud'
-            ? 'sincronizado na nossa central'
-            : 'Os dados ficam só neste navegador'
-        }}
+        {{ syncFooterText(sync.mode(), sync.status(), sync.lastSyncAt()) }}
       </p>
       <button type="button" class="link" (click)="exportData()">Exportar meus dados</button>
       <button type="button" class="link danger" (click)="clear()">Apagar tudo</button>
@@ -175,13 +172,12 @@ export class App {
   private readonly store = inject(StoreService);
   /** Instancia o SyncService (providedIn root é lazy — sem isso ele nunca liga). */
   protected readonly sync = inject(SyncService);
+  protected readonly syncFooterText = syncFooterText;
 
   protected exportData(): void {
-    const data = JSON.stringify(
-      { titles: this.store.titles(), roles: this.store.roles() },
-      null,
-      2,
-    );
+    // Inclui os tombstones (B10): sem eles, reimportar o JSON ressuscita
+    // itens apagados. exportState já traz {titles, roles, deleted}.
+    const data = JSON.stringify(this.store.exportState(), null, 2);
     const blob = new Blob([data], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -194,6 +190,9 @@ export class App {
   protected clear(): void {
     if (confirm('Apagar todos os títulos e rolês salvos neste navegador?')) {
       this.store.clearAll();
+      // Garante o push dos tombstones (H2): o effect do SyncService
+      // também dispara, mas o push não pode depender só dele.
+      this.sync.notifyLocalChange();
     }
   }
 }
