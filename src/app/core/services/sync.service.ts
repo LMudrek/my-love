@@ -119,6 +119,15 @@ export class SyncService {
     return data.code;
   }
 
+  /** Gera um novo código de convite (T23/REQ-SEC-07): o anterior deixa
+   * de valer. Atualiza a sessão local para a tela mostrar o código novo. */
+  async regenerateCode(): Promise<string> {
+    const data = await this.callJson<{ code: string }>('/api/couple/regenerate-code', 'POST');
+    const session = this.session();
+    if (session) this.saveSession({ ...session, code: data.code });
+    return data.code;
+  }
+
   async joinCouple(code: string, person: PersonId): Promise<void> {
     const normalized = normalizeInviteCode(code);
     const result = await attemptJoin(
