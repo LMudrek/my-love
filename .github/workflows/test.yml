@@ -17,16 +17,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout do código
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Configurar Node 24
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
 
       - name: Instalar dependências (npm ci)
         run: npm ci
+
+      # S-14: falha o CI se houver vulnerabilidade High ou Critical nas
+      # dependências (diretas ou transitivas). O nível é intencional:
+      # Moderate/Low não bloqueiam o pipeline.
+      - name: Auditar dependências (npm audit, High+)
+        run: npm audit --audit-level=high
 
       - name: Build de produção
         run: npm run build
