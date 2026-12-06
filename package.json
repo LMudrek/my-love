@@ -8,7 +8,7 @@
     "watch": "ng build --watch --configuration development",
     "test": "npm run test:unit && npm run test:contract && npm run test:bdd",
     "test:unit": "npm run test:compile && node --test \"test/unit/**/*.test.mjs\"",
-    "test:contract": "node --test \"test/contract/**/*.test.mjs\"",
+    "test:contract": "node --test --test-concurrency=1 \"test/contract/**/*.test.mjs\"",
     "test:bdd": "npm run test:compile && node test/bdd/run.mjs",
     "test:karma": "ng test",
     "test:compile": "npx tsc -p tsconfig.tests.json"
@@ -26,6 +26,9 @@
     ]
   },
   "private": true,
+  "overrides": {
+    "tar": "^8.1.3"
+  },
   "dependencies": {
     "@angular/common": "^20.3.0",
     "@angular/compiler": "^20.3.0",
