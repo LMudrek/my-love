@@ -10,7 +10,7 @@ export const INVITE_CHARSET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // sem 0/O, 1/I
 
 export function generateInviteCode(random: () => number = Math.random): string {
   let code = '';
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 8; i++) {
     code += INVITE_CHARSET[Math.floor(random() * INVITE_CHARSET.length)];
   }
   return code;
@@ -432,8 +432,12 @@ export async function attemptJoin(
   return { ok: true };
 }
 
+/** Códigos novos têm 8 caracteres; os antigos de 6 continuam válidos até expirarem (T23). */
 export function isValidInviteCode(code: string): boolean {
-  return /^[A-Z2-9]{6}$/.test(code) && [...code].every((c) => INVITE_CHARSET.includes(c));
+  return (
+    (/^[A-Z2-9]{6}$/.test(code) || /^[A-Z2-9]{8}$/.test(code)) &&
+    [...code].every((c) => INVITE_CHARSET.includes(c))
+  );
 }
 
 /** Normaliza o código digitado (REQ-03): tira espaços e põe em maiúsculas. */
