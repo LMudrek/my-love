@@ -177,11 +177,9 @@ describe('contrato do Worker live', () => {
     assert.equal(status, 400);
   });
 
-  // ---- Pendentes de deploy do Worker (B5/B6) ----
-  // O Worker live ainda roda o código antigo. Estes testes só passam
-  // depois de `npm run db:migrate` + `npm run deploy` (ver worker/README).
-  test.skip(
-    'B5 (pendente de deploy): entrar com a mesma person num 2º aparelho NÃO invalida o token do 1º',
+  // ---- B5/B6 — habilitados após o deploy do Worker novo (06/12/2026) ----
+  test(
+    'B5: entrar com a mesma person num 2º aparelho NÃO invalida o token do 1º',
     async () => {
       const a = await createCouple('leonardo');
       const again = await call('/api/couple/join', {
@@ -194,8 +192,8 @@ describe('contrato do Worker live', () => {
     },
   );
 
-  test.skip(
-    'B6 (pendente de deploy): merge por campo no Worker — nota de A + voto de B sobrevivem',
+  test(
+    'B6: merge por campo no Worker — nota de A + voto de B sobrevivem',
     async () => {
       const a = await createCouple('leonardo');
       const b = await call('/api/couple/join', {
