@@ -10,8 +10,9 @@
  * partir do token e TODAS as queries filtram por esse couple_id.
  * Sem token válido: 401, sem ler nem escrever nada.
  *
- * O código de convite (6 caracteres) só serve para ENTRAR na central.
- * Depois disso, quem manda é o token do membro.
+ * O código de convite (8 caracteres; os antigos de 6 continuam válidos
+ * até expirarem) só serve para ENTRAR na central. Depois disso, quem
+ * manda é o token do membro.
  */
 
 // ---- Tipos mínimos do runtime (sem @cloudflare/workers-types) ----
@@ -29,9 +30,34 @@ interface Env {
   DB: D1Database;
 }
 
-const INVITE_CHARSET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+import {
+  CREATE_LIMIT_PER_HOUR,
+  CREATE_LIMIT_WINDOW_MS,
+  JOIN_GLOBAL_LIMIT_PER_10_MIN,
+  JOIN_GLOBAL_WINDOW_MS,
+  checkRateLimit,
+} from './rate-limit';
+import { corsHeaders } from './cors';
+import {
+  MAX_DELETED,
+  MAX_ROLES,
+  MAX_SYNC_BODY_BYTES,
+  MAX_TITLES,
+  sanitizeDeleted,
+  sanitizeRole,
+  sanitizeTitle,
+} from './validation';
+import {
+  INVITE_CODE_TTL_MS,
+  generateInviteCode,
+  isValidInviteCode,
+  normalizeInviteCode,
+} from './invite-code';
+
 const MAX_JOIN_FAILURES = 10;
 const JOIN_WINDOW_MS = 10 * 60 * 1000;
+/** Vida útil do token de membro: 90 dias, renovado a cada uso (T24). */
+const TOKEN_TTL_MS = 90 * 24 * 3600 * 1000;
 
 type Person = 'leonardo' | 'julia';
 
@@ -58,15 +84,6 @@ function json(data: unknown, status = 200): Response {
   });
 }
 
-function corsHeaders(req: Request): Record<string, string> {
-  const origin = req.headers.get('Origin') ?? '*';
-  return {
-    'Access-Control-Allow-Origin': origin,
-    'Access-Control-Allow-Headers': 'Authorization, Content-Type',
-    'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
-  };
-}
-
 function withCors(res: Response, req: Request): Response {
   const headers = new Headers(res.headers);
   for (const [k, v] of Object.entries(corsHeaders(req))) headers.set(k, v);
@@ -80,12 +97,6 @@ async function sha256Hex(text: string): Promise<string> {
 
 function newToken(): string {
   return `${crypto.randomUUID()}-${crypto.randomUUID()}`;
-}
-
-function generateInviteCode(): string {
-  const bytes = new Uint8Array(6);
-  crypto.getRandomValues(bytes);
-  return [...bytes].map((b) => INVITE_CHARSET[b % INVITE_CHARSET.length]).join('');
 }
 
 function stamp(item: SyncItem): number {
@@ -168,6 +179,9 @@ function mergeItemFields(a: SyncItem, b: SyncItem): SyncItem {
   const older = newer === b ? a : b;
   const merged: SyncItem = { ...older };
   for (const [key, value] of Object.entries(newer)) {
+    // S-10: `__proto__`/`constructor`/`prototype` nunca são copiados no
+    // merge (o PUT já sanitiza na borda — isto é defesa em profundidade).
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
     if (value !== undefined) merged[key] = value;
   }
   for (const field of ['ratingLeonardo', 'ratingJulia'] as const) {
@@ -251,17 +265,35 @@ async function writeState(db: D1Database, coupleId: string, state: SyncState): P
   }
 }
 
-/** Resolve o casal a partir do token. Null = sem acesso. */
+/** Resolve o casal a partir do token. Null = sem acesso.
+ * T24 (REQ-SEC-02/REQ-SEC-08): token expirado (`expires_at` passado)
+ * ou revogado (`revoked_at` — sempre NULL por enquanto, defesa em
+ * profundidade) devolve 401; a cada uso autenticado o token é renovado
+ * (sliding: `expires_at = agora + 90 dias`) e `last_seen_at`/`last_ip`
+ * são atualizados (auditoria mínima). */
 async function authCouple(db: D1Database, req: Request): Promise<string | null> {
   const header = req.headers.get('Authorization') ?? '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : '';
   if (!token) return null;
   const hash = await sha256Hex(token);
   const row = await db
-    .prepare('SELECT couple_id FROM couple_members WHERE token_hash = ?')
+    .prepare(
+      'SELECT couple_id, expires_at AS expiresAt, revoked_at AS revokedAt FROM couple_members WHERE token_hash = ?',
+    )
     .bind(hash)
-    .first<{ couple_id: string }>();
-  return row?.couple_id ?? null;
+    .first<{ couple_id: string; expiresAt: number | null; revokedAt: number | null }>();
+  if (!row) return null;
+  const now = Date.now();
+  if (row.revokedAt !== null) return null;
+  if (row.expiresAt !== null && now > row.expiresAt) return null;
+  const ip = req.headers.get('CF-Connecting-IP') ?? 'unknown';
+  await db
+    .prepare(
+      'UPDATE couple_members SET expires_at = ?, last_seen_at = ?, last_ip = ? WHERE token_hash = ?',
+    )
+    .bind(now + TOKEN_TTL_MS, now, ip, hash)
+    .run();
+  return row.couple_id;
 }
 
 function isPerson(value: unknown): value is Person {
@@ -271,6 +303,18 @@ function isPerson(value: unknown): value is Person {
 async function handleCoupleCreate(db: D1Database, req: Request): Promise<Response> {
   const body = (await req.json().catch(() => ({}))) as { person?: unknown };
   if (!isPerson(body.person)) return json({ error: 'person inválido' }, 400);
+  // Rate limit (T23, AD-015): 50 creates por IP por hora → 429 no 51º.
+  const ip = req.headers.get('CF-Connecting-IP') ?? 'unknown';
+  if (
+    !(await checkRateLimit(
+      db,
+      `create|${ip}`,
+      CREATE_LIMIT_PER_HOUR,
+      CREATE_LIMIT_WINDOW_MS,
+    ))
+  ) {
+    return json({ error: 'muitas centrais criadas, tente mais tarde' }, 429);
+  }
   const coupleId = crypto.randomUUID();
   const now = Date.now();
   let code = generateInviteCode();
@@ -278,8 +322,8 @@ async function handleCoupleCreate(db: D1Database, req: Request): Promise<Respons
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
       await db
-        .prepare('INSERT INTO couples (id, code, created_at) VALUES (?, ?, ?)')
-        .bind(coupleId, code, now)
+        .prepare('INSERT INTO couples (id, code, created_at, code_expires_at) VALUES (?, ?, ?, ?)')
+        .bind(coupleId, code, now, now + INVITE_CODE_TTL_MS)
         .run();
       created = true;
       break;
@@ -291,22 +335,35 @@ async function handleCoupleCreate(db: D1Database, req: Request): Promise<Respons
   const token = newToken();
   await db
     .prepare(
-      'INSERT INTO couple_members (id, couple_id, person, token_hash, created_at) VALUES (?, ?, ?, ?, ?)',
+      'INSERT INTO couple_members (id, couple_id, person, token_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)',
     )
-    .bind(crypto.randomUUID(), coupleId, body.person, await sha256Hex(token), now)
+    .bind(crypto.randomUUID(), coupleId, body.person, await sha256Hex(token), now, now + TOKEN_TTL_MS)
     .run();
   return json({ coupleId, code, memberToken: token }, 201);
 }
 
 async function handleCoupleJoin(db: D1Database, req: Request): Promise<Response> {
   const body = (await req.json().catch(() => ({}))) as { code?: unknown; person?: unknown };
-  const code = typeof body.code === 'string' ? body.code.trim().toUpperCase() : '';
-  if (!/^[A-Z2-9]{6}$/.test(code) || !isPerson(body.person)) {
+  const code = typeof body.code === 'string' ? normalizeInviteCode(body.code) : '';
+  if (!isValidInviteCode(code) || !isPerson(body.person)) {
     return json({ error: 'código ou person inválido' }, 400);
+  }
+  // Rate limit global (T23, AD-015): 30 tentativas por IP em 10 min,
+  // independente do código — é o que fecha a varredura de códigos
+  // distintos (o limite por (código, IP) abaixo não a pegaria).
+  const ip = req.headers.get('CF-Connecting-IP') ?? 'unknown';
+  if (
+    !(await checkRateLimit(
+      db,
+      `join-global|${ip}`,
+      JOIN_GLOBAL_LIMIT_PER_10_MIN,
+      JOIN_GLOBAL_WINDOW_MS,
+    ))
+  ) {
+    return json({ error: 'muitas tentativas, tente mais tarde' }, 429);
   }
   // Rate limit: 10 falhas por código E IP em 10 minutos. A chave inclui o IP
   // para um atacante não conseguir travar o código do casal errando de propósito.
-  const ip = req.headers.get('CF-Connecting-IP') ?? 'unknown';
   const attemptKey = `${code}|${ip}`;
   const now = Date.now();
   const attempt = await db
@@ -333,10 +390,13 @@ async function handleCoupleJoin(db: D1Database, req: Request): Promise<Response>
     }
   };
   const couple = await db
-    .prepare('SELECT id FROM couples WHERE code = ?')
+    .prepare('SELECT id, code_expires_at AS codeExpiresAt FROM couples WHERE code = ?')
     .bind(code)
-    .first<{ id: string }>();
-  if (!couple) {
+    .first<{ id: string; codeExpiresAt: number | null }>();
+  // Código expirado devolve 404 igual a inexistente, sem distinguir
+  // (REQ-SEC-07). `codeExpiresAt` NULL só existe em banco anterior à
+  // migração 0003 sem backfill — tratado como não-expirado.
+  if (!couple || (couple.codeExpiresAt !== null && now > couple.codeExpiresAt)) {
     await fail();
     return json({ error: 'central não encontrada' }, 404);
   }
@@ -347,12 +407,39 @@ async function handleCoupleJoin(db: D1Database, req: Request): Promise<Response>
   // 0002, que remove o UNIQUE(couple_id, person). PENDENTE DE DEPLOY.
   await db
     .prepare(
-      'INSERT INTO couple_members (id, couple_id, person, token_hash, created_at) VALUES (?, ?, ?, ?, ?)',
+      'INSERT INTO couple_members (id, couple_id, person, token_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)',
     )
-    .bind(crypto.randomUUID(), couple.id, body.person, await sha256Hex(token), now)
+    .bind(crypto.randomUUID(), couple.id, body.person, await sha256Hex(token), now, now + TOKEN_TTL_MS)
     .run();
   await db.prepare('DELETE FROM join_attempts WHERE code = ?').bind(attemptKey).run();
   return json({ coupleId: couple.id, memberToken: token });
+}
+
+/**
+ * POST /api/couple/regenerate-code — gera um NOVO código de convite de
+ * 8 caracteres para a central do token, invalida o anterior e devolve
+ * o novo (REQ-SEC-07). Sem ele, o casal travaria quando o código
+ * expirasse (7 dias) sem ter como entrar de novo. Exige token válido
+ * (o `fetch` já autenticou antes de chegar aqui).
+ */
+async function handleRegenerateCode(db: D1Database, coupleId: string): Promise<Response> {
+  const now = Date.now();
+  let code = generateInviteCode();
+  let updated = false;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      await db
+        .prepare('UPDATE couples SET code = ?, code_expires_at = ? WHERE id = ?')
+        .bind(code, now + INVITE_CODE_TTL_MS, coupleId)
+        .run();
+      updated = true;
+      break;
+    } catch {
+      code = generateInviteCode(); // colisão com outra central: tenta outro
+    }
+  }
+  if (!updated) return json({ error: 'não consegui gerar o código, tente de novo' }, 500);
+  return json({ code });
 }
 
 export default {
@@ -375,31 +462,68 @@ export default {
       const coupleId = await authCouple(env.DB, req);
       if (!coupleId) return withCors(json({ error: 'não autorizado' }, 401), req);
 
+      if (url.pathname === '/api/couple/regenerate-code' && req.method === 'POST') {
+        return withCors(await handleRegenerateCode(env.DB, coupleId), req);
+      }
       if (url.pathname === '/api/sync' && req.method === 'GET') {
         return withCors(json(await readState(env.DB, coupleId)), req);
       }
       if (url.pathname === '/api/sync' && req.method === 'PUT') {
-        const incoming = (await req.json().catch(() => null)) as SyncState | null;
-        const validItems = (xs: unknown): xs is SyncItem[] =>
-          Array.isArray(xs) && xs.every((x) => x && typeof (x as SyncItem).id === 'string');
-        const validDeleted = (xs: unknown): xs is SyncState['deleted'] =>
-          Array.isArray(xs) &&
-          xs.every(
-            (d) =>
-              d &&
-              typeof (d as { id: string }).id === 'string' &&
-              ((d as { kind: string }).kind === 'title' || (d as { kind: string }).kind === 'role'),
-          );
+        // T24 (REQ-SEC-06): 413 se o corpo passa de 256 KB — checa o
+        // Content-Length quando presente E o tamanho do corpo lido
+        // (o header pode mentir).
+        const contentLength = Number(req.headers.get('Content-Length') ?? '0');
+        const raw = await req.text();
+        if (
+          (contentLength > 0 && contentLength > MAX_SYNC_BODY_BYTES) ||
+          new TextEncoder().encode(raw).length > MAX_SYNC_BODY_BYTES
+        ) {
+          return withCors(json({ error: 'estado muito grande' }, 413), req);
+        }
+        let incoming: SyncState | null = null;
+        try {
+          incoming = JSON.parse(raw) as SyncState;
+        } catch {
+          incoming = null;
+        }
         if (
           !incoming ||
-          !validItems(incoming.titles) ||
-          !validItems(incoming.roles) ||
-          !validDeleted(incoming.deleted)
+          !Array.isArray(incoming.titles) ||
+          !Array.isArray(incoming.roles) ||
+          !Array.isArray(incoming.deleted)
         ) {
           return withCors(json({ error: 'estado inválido' }, 400), req);
         }
+        // T24: 413 acima de 200 títulos, 200 rolês ou 200 tombstones.
+        if (
+          incoming.titles.length > MAX_TITLES ||
+          incoming.roles.length > MAX_ROLES ||
+          incoming.deleted.length > MAX_DELETED
+        ) {
+          return withCors(json({ error: 'estado muito grande' }, 413), req);
+        }
+        // T24: allowlist de campos — o resto é descartado antes do merge.
+        const titles = incoming.titles.map((t) => sanitizeTitle(t));
+        const roles = incoming.roles.map((r) => sanitizeRole(r));
+        const deleted = incoming.deleted.map((d) => sanitizeDeleted(d));
+        const isValidDeleted = (
+          d: Record<string, unknown> | null,
+        ): d is SyncState['deleted'][number] =>
+          d !== null && (d.kind === 'title' || d.kind === 'role');
+        if (
+          titles.some((t) => t === null) ||
+          roles.some((r) => r === null) ||
+          !deleted.every(isValidDeleted)
+        ) {
+          return withCors(json({ error: 'estado inválido' }, 400), req);
+        }
+        const clean: SyncState = {
+          titles: titles as SyncItem[],
+          roles: roles as SyncItem[],
+          deleted: deleted as SyncState['deleted'],
+        };
         const remote = await readState(env.DB, coupleId);
-        const merged = mergeStates(incoming, remote);
+        const merged = mergeStates(clean, remote);
         await writeState(env.DB, coupleId, merged);
         return withCors(json(merged), req);
       }
