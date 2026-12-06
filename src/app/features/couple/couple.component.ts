@@ -26,8 +26,14 @@ import { SyncService } from '../../core/services/sync.service';
           <p class="hint">Compartilhe o código com o outro — só vocês dois veem esta central.</p>
           <div class="row">
             <button type="button" class="primary" (click)="syncNow()">Sincronizar agora</button>
+            <button type="button" class="link" (click)="regenerateCode()" [disabled]="busy()">
+              {{ busy() ? 'Gerando…' : 'Gerar novo código' }}
+            </button>
             <button type="button" class="link" (click)="leave()">Sair da central</button>
           </div>
+          @if (regenerated()) {
+            <p class="state" role="status">{{ regenerated() }}</p>
+          }
         } @else {
           <p class="intro">
             Crie a central ou entre com o código do outro. Depois disso, o que
@@ -60,12 +66,16 @@ import { SyncService } from '../../core/services/sync.service';
                 type="text"
                 [(ngModel)]="code"
                 name="code"
-                maxlength="6"
-                placeholder="Ex.: K7M2QX"
+                maxlength="8"
+                placeholder="Ex.: K7M2QX9A"
                 autocomplete="off"
               />
             </label>
-            <button type="submit" class="primary" [disabled]="busy() || code().trim().length !== 6">
+            <button
+              type="submit"
+              class="primary"
+              [disabled]="busy() || !codeValid()"
+            >
               Entrar com código
             </button>
           </form>
@@ -177,6 +187,11 @@ export class CoupleComponent {
   protected readonly busy = signal(false);
   protected readonly error = signal('');
   protected readonly imported = signal('');
+  protected readonly regenerated = signal('');
+
+  protected codeValid(): boolean {
+    return isValidInviteCode(normalizeInviteCode(this.code()));
+  }
 
   protected async create(): Promise<void> {
     this.busy.set(true);
@@ -194,7 +209,7 @@ export class CoupleComponent {
   protected async join(): Promise<void> {
     const code = normalizeInviteCode(this.code());
     if (!isValidInviteCode(code)) {
-      this.error.set('Código inválido — são 6 letras/números, sem 0, O, 1 ou I.');
+      this.error.set('Código inválido — são 8 letras/números, sem 0, O, 1 ou I (códigos antigos de 6 ainda valem).');
       return;
     }
     // B7: entrar numa central mistura os dados locais com a central nova —
@@ -225,6 +240,20 @@ export class CoupleComponent {
 
   protected syncNow(): void {
     void this.sync.pullThenPush();
+  }
+
+  /** Gera um novo código de convite (o anterior deixa de valer — T23/REQ-SEC-07). */
+  protected async regenerateCode(): Promise<void> {
+    this.busy.set(true);
+    this.regenerated.set('');
+    try {
+      const code = await this.sync.regenerateCode();
+      this.regenerated.set(`Novo código: ${code} — o anterior deixou de valer. Compartilhe o novo com o outro.`);
+    } catch {
+      this.regenerated.set('Não consegui gerar o novo código. Confira a conexão e tente de novo.');
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   protected leave(): void {
