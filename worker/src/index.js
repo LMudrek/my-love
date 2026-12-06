@@ -51,7 +51,6 @@ function generateInviteCode() {
 function stamp(item) {
     return item.updatedAt ?? item.createdAt;
 }
-/** Merge last-write-wins por id, respeitando tombstones (espelho de sync-logic.ts). */
 function mergeStates(local, remote) {
     const deletedById = new Map();
     for (const d of [...local.deleted, ...remote.deleted]) {
@@ -64,10 +63,18 @@ function mergeStates(local, remote) {
             if (tomb !== undefined && tomb >= stamp(item))
                 continue;
             const prev = byId.get(item.id);
-            if (!prev || stamp(item) >= stamp(prev))
-                byId.set(item.id, item);
+            byId.set(item.id, prev ? mergeItemFields(prev, item) : item);
         }
-        return [...byId.values()].sort((x, y) => stamp(y) - stamp(x));
+        const ordered = [];
+        const seen = new Set();
+        for (const item of [...a, ...b]) {
+            const merged = byId.get(item.id);
+            if (merged && !seen.has(item.id)) {
+                seen.add(item.id);
+                ordered.push(merged);
+            }
+        }
+        return ordered;
     };
     const titles = mergeItems(local.titles, remote.titles);
     const roles = mergeItems(local.roles, remote.roles);
@@ -81,6 +88,60 @@ function mergeStates(local, remote) {
         deletedAt,
     }));
     return { titles, roles, deleted };
+}
+function wantedStamp(item, person) {
+    if (item.wantedAt?.[person] !== undefined)
+        return item.wantedAt[person];
+    return item.wantedBy?.includes(person) ? stamp(item) : -1;
+}
+function mergeWanted(a, b) {
+    const wantedBy = [];
+    const wantedAt = {};
+    for (const person of ['leonardo', 'julia']) {
+        const sa = wantedStamp(a, person);
+        const sb = wantedStamp(b, person);
+        const best = Math.max(sa, sb);
+        if (best >= 0)
+            wantedAt[person] = best;
+        const present = sa === sb
+            ? (a.wantedBy?.includes(person) ?? false) || (b.wantedBy?.includes(person) ?? false)
+            : sa > sb
+                ? (a.wantedBy?.includes(person) ?? false)
+                : (b.wantedBy?.includes(person) ?? false);
+        if (present)
+            wantedBy.push(person);
+    }
+    return { wantedBy, wantedAt };
+}
+function mergeItemFields(a, b) {
+    const aStamp = stamp(a);
+    const bStamp = stamp(b);
+    const newer = bStamp >= aStamp ? b : a;
+    const older = newer === b ? a : b;
+    const merged = { ...older };
+    for (const [key, value] of Object.entries(newer)) {
+        if (value !== undefined)
+            merged[key] = value;
+    }
+    for (const field of ['ratingLeonardo', 'ratingJulia']) {
+        const av = a[field];
+        const bv = b[field];
+        if (av !== undefined && bv !== undefined) {
+            merged[field] = bStamp >= aStamp ? bv : av;
+        }
+        else if (av !== undefined) {
+            merged[field] = av;
+        }
+        else if (bv !== undefined) {
+            merged[field] = bv;
+        }
+    }
+    const { wantedBy, wantedAt } = mergeWanted(a, b);
+    merged.wantedBy = wantedBy;
+    merged.wantedAt = Object.keys(wantedAt).length > 0 ? wantedAt : undefined;
+    merged.updatedAt = Math.max(aStamp, bStamp);
+    merged.createdAt = Math.min(a.createdAt, b.createdAt);
+    return merged;
 }
 async function readState(db, coupleId) {
     const [titleRows, roleRows, deletedRows] = await Promise.all([
@@ -99,6 +160,14 @@ async function readState(db, coupleId) {
 }
 async function writeState(db, coupleId, state) {
     const stmts = [];
+    for (const d of state.deleted) {
+        stmts.push(db
+            .prepare('INSERT INTO deleted (id, couple_id, kind, deleted_at) VALUES (?, ?, ?, ?) ' +
+            'ON CONFLICT(id, couple_id, kind) DO UPDATE SET deleted_at = excluded.deleted_at')
+            .bind(d.id, coupleId, d.kind, d.deletedAt));
+        const table = d.kind === 'title' ? 'titles' : 'roles';
+        stmts.push(db.prepare(`DELETE FROM ${table} WHERE id = ? AND couple_id = ?`).bind(d.id, coupleId));
+    }
     for (const t of state.titles) {
         stmts.push(db
             .prepare('INSERT INTO titles (id, couple_id, data, updated_at) VALUES (?, ?, ?, ?) ' +
@@ -111,20 +180,10 @@ async function writeState(db, coupleId, state) {
             'ON CONFLICT(id, couple_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at')
             .bind(r.id, coupleId, JSON.stringify(r), stamp(r)));
     }
-    for (const d of state.deleted) {
-        stmts.push(db
-            .prepare('INSERT INTO deleted (id, couple_id, kind, deleted_at) VALUES (?, ?, ?, ?) ' +
-            'ON CONFLICT(id, couple_id, kind) DO UPDATE SET deleted_at = excluded.deleted_at')
-            .bind(d.id, coupleId, d.kind, d.deletedAt));
-        const table = d.kind === 'title' ? 'titles' : 'roles';
-        stmts.push(db.prepare(`DELETE FROM ${table} WHERE id = ? AND couple_id = ?`).bind(d.id, coupleId));
-    }
-    // Em lotes de 50 (limite de queries por invocação no plano grátis).
     for (let i = 0; i < stmts.length; i += 50) {
         await db.batch(stmts.slice(i, i + 50));
     }
 }
-/** Resolve o casal a partir do token. Null = sem acesso. */
 async function authCouple(db, req) {
     const header = req.headers.get('Authorization') ?? '';
     const token = header.startsWith('Bearer ') ? header.slice(7) : '';
@@ -158,7 +217,7 @@ async function handleCoupleCreate(db, req) {
             break;
         }
         catch {
-            code = generateInviteCode(); // colisão de código: tenta outro
+            code = generateInviteCode();
         }
     }
     if (!created)
@@ -176,8 +235,6 @@ async function handleCoupleJoin(db, req) {
     if (!/^[A-Z2-9]{6}$/.test(code) || !isPerson(body.person)) {
         return json({ error: 'código ou person inválido' }, 400);
     }
-    // Rate limit: 10 falhas por código E IP em 10 minutos. A chave inclui o IP
-    // para um atacante não conseguir travar o código do casal errando de propósito.
     const ip = req.headers.get('CF-Connecting-IP') ?? 'unknown';
     const attemptKey = `${code}|${ip}`;
     const now = Date.now();
@@ -213,8 +270,7 @@ async function handleCoupleJoin(db, req) {
     }
     const token = newToken();
     await db
-        .prepare('INSERT INTO couple_members (id, couple_id, person, token_hash, created_at) VALUES (?, ?, ?, ?, ?) ' +
-        'ON CONFLICT(couple_id, person) DO UPDATE SET token_hash = excluded.token_hash, created_at = excluded.created_at')
+        .prepare('INSERT INTO couple_members (id, couple_id, person, token_hash, created_at) VALUES (?, ?, ?, ?, ?)')
         .bind(crypto.randomUUID(), couple.id, body.person, await sha256Hex(token), now)
         .run();
     await db.prepare('DELETE FROM join_attempts WHERE code = ?').bind(attemptKey).run();
@@ -236,7 +292,6 @@ export default {
             if (url.pathname === '/api/couple/join' && req.method === 'POST') {
                 return withCors(await handleCoupleJoin(env.DB, req), req);
             }
-            // A partir daqui, tudo exige token válido — antes de tocar o D1.
             const coupleId = await authCouple(env.DB, req);
             if (!coupleId)
                 return withCors(json({ error: 'não autorizado' }, 401), req);
@@ -264,7 +319,7 @@ export default {
             return withCors(json({ error: 'não encontrado' }, 404), req);
         }
         catch (err) {
-            return withCors(json({ error: 'erro interno', detail: String(err) }, 500), req);
+            return withCors(json({ error: 'erro interno' }, 500), req);
         }
     },
 };
