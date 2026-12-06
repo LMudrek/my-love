@@ -1,18 +1,55 @@
-# See https://docs.github.com/get-started/getting-started-with-git/ignoring-files for more about ignoring files.
+# Central do Casal — .gitignore
+# Base: github/gitignore Angular.gitignore + Node.gitignore (06/12/2026),
+# adaptado. Lockfiles NÃO são versionados por decisão do Leonardo
+# (06/12/2026, AD-018): `npm install` resolve as versões no momento
+# do install; o CI verde é o portão de reprodutibilidade.
 
-# Compiled output
-/dist
-/tmp
-/out-tsc
-/bazel-out
+# Angular / build
+/dist/
+/tmp/
+/out-tsc/
+/coverage/
+*.lcov
+/.angular/
+.angular/
+*.tsbuildinfo
 
-# Node
-/node_modules
-/worker/node_modules
-npm-debug.log
-yarn-error.log
+# Dependências — nunca versionar node_modules nem lockfiles
+/node_modules/
+/worker/node_modules/
+package-lock.json
+worker/package-lock.json
 
-# IDEs and editors
+# Wrangler / Cloudflare (estado local e segredos)
+/worker/.wrangler/
+worker/.dev.vars
+.dev.vars
+
+# Variáveis de ambiente (nunca commitar segredos)
+.env
+.env.*
+!.env.example
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+lerna-debug.log*
+
+# Cache de ferramentas
+.npm
+.eslintcache
+.stylelintcache
+.cache/
+
+# Testes E2E (Playwright — evolução testes-funcionais-interface)
+test-results/
+playwright-report/
+__screenshots__/
+
+# IDEs e editores
 .idea/
 .project
 .classpath
@@ -29,17 +66,13 @@ yarn-error.log
 !.vscode/extensions.json
 .history/*
 
-# Miscellaneous
-/.angular
-/.angular/cache
+# Diversos
 .sass-cache/
 /connect.lock
-/coverage
 /libpeerconnection.log
 testem.log
 /typings
-__screenshots__/
 
-# System files
+# Arquivos de sistema
 .DS_Store
 Thumbs.db
