@@ -5,11 +5,20 @@
 // WORKER_URL pode ser sobrescrito por env.
 import { describe, it, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { probeWorkerNew, SKIP_OLD_WORKER } from './probe-worker.mjs';
 
 const WORKER_URL =
   process.env.WORKER_URL ?? 'https://central-do-casal-api.leoonardomudrek.workers.dev';
 
-const CODE_RE = /^[A-HJ-NP-Z2-9]{6}$/;
+// O Worker novo gera código de 8 caracteres (REQ-SEC-03); o antigo, de 6.
+// O helper createCouple aceita os dois para os testes antigos passarem
+// em qualquer Worker; o tamanho 8 tem um teste dedicado, que só roda no
+// Worker novo (probe do topo).
+const CODE_RE = /^[A-HJ-NP-Z2-9]{6,8}$/;
+const CODE_RE_8 = /^[A-HJ-NP-Z2-9]{8}$/;
+
+// Probe (1 create descartável): detecta Worker novo x antigo.
+const IS_NEW_WORKER = await probeWorkerNew(WORKER_URL);
 
 async function call(path, { method = 'GET', token, body } = {}) {
   const res = await fetch(`${WORKER_URL}${path}`, {
@@ -64,11 +73,17 @@ describe('contrato do Worker live', () => {
     assert.equal(status, 401);
   });
 
-  it('POST /api/couple cria central e devolve código de 6 caracteres (REQ-02)', async () => {
-    const { code } = await createCouple();
-    assert.match(code, CODE_RE);
-    assert.doesNotMatch(code, /[01IOl]/);
-  });
+  // Só no Worker novo (REQ-SEC-03): no antigo o código tem 6 caracteres
+  // e este teste é pulado pelo probe do topo, não falhado.
+  it(
+    'POST /api/couple cria central e devolve código de 8 caracteres (REQ-02, REQ-SEC-03)',
+    { skip: !IS_NEW_WORKER ? SKIP_OLD_WORKER : false },
+    async () => {
+      const { code } = await createCouple();
+      assert.match(code, CODE_RE_8);
+      assert.doesNotMatch(code, /[01IOl]/);
+    },
+  );
 
   it('POST /api/couple com person inválido responde 400', async () => {
     const { status } = await call('/api/couple', { method: 'POST', body: { person: 'bob' } });
