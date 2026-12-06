@@ -56,31 +56,95 @@ nem escrever nada. Toda query filtra por `couple_id` do token.
 4. O GitHub Pages (`lmudrek.github.io/my-love/`) continua no ar como
    fallback até o Leonardo confirmar a troca de URL.
 
-## Pendente de deploy (evolução testes-ci-cd, 04/12/2026)
+## CI/CD de deploy (Worker — GitHub Actions)
 
-Código pronto no repo, **ainda não implantado** no Worker live (o deploy
-exige o dashboard/wrangler do Leonardo — nenhum token foi usado aqui):
+O deploy do Worker é automático, mas **só depois que os testes passam
+na `main`**. Workflow: `.github/workflows/deploy-worker.yml`.
+
+- **Gatilho automático:** `workflow_run` — quando o workflow "Testes
+  (build + tipos + testes)" conclui com **sucesso** na `main`. Se os
+  testes falharem, o deploy não roda (condição `if:` do job).
+- **Gatilho manual:** `workflow_dispatch` na aba Actions do repo →
+  "Deploy do Worker (Cloudflare)" → Run workflow. Não roda os testes:
+  use só quando o run de testes da mesma revisão já passou, ou para
+  republicar de emergência.
+- **O que o job faz, em ordem:** checkout da revisão validada →
+  `npm ci` em `worker/` → `tsc --noEmit` → `wrangler d1 migrations
+  apply central-do-casal --remote` → `wrangler deploy` → verificação
+  `GET /api/health` (espera `{"ok":true}`, falha se for outra coisa).
+  Migração e deploy acontecem no mesmo job, com segundos de distância,
+  para a janela de incompatibilidade entre Worker e banco ser mínima
+  (ver F5, achado da revisão the-judge).
+- **Um deploy por vez** (`concurrency: deploy-worker`); um deploy em
+  andamento nunca é cancelado por outro.
+
+### Secrets (criar 1 vez, no repo)
+
+Repo → Settings → Secrets and variables → Actions → New repository
+secret:
+
+1. `CLOUDFLARE_API_TOKEN` — token de API da Cloudflare com os
+   escopos **Account > Workers Scripts > Edit** e **Account > D1 >
+   Edit** (os dois, na conta do Leonardo). Sem o D1 Edit, a migração
+   falha com 403. Crie com expiração curta (ex.: 30 dias) e revogue
+   quando não precisar mais.
+2. `CLOUDFLARE_ACCOUNT_ID` — **opcional**: o id da conta
+   (`99aa3b74cb72f08848bb813799a5a523`) já está no workflow como valor
+   fixo, porque account id não é segredo. Só crie o secret se quiser
+   trocar a conta sem editar o arquivo — o valor do secret prevalece.
+
+Sem o `CLOUDFLARE_API_TOKEN`, o workflow falha no primeiro passo que
+fala com a Cloudflare e nada é publicado. O token nunca aparece nos
+logs: o Wrangler o recebe só como variável de ambiente.
+
+### Se o deploy falhar
+
+1. Abra o run na aba **Actions** do repo → "Deploy do Worker
+   (Cloudflare)" → o run vermelho → o job `deploy`. O log mostra
+   qual passo falhou.
+2. **Falha em "Aplicar migrações D1":** quase sempre é o token sem
+   escopo D1 Edit (erro 403) ou o banco com outro nome. Confira os
+   escopos do token em My Profile → API Tokens no dashboard da
+   Cloudflare e o `database_id` em `wrangler.jsonc`.
+3. **Falha em "Publicar o Worker":** confira o erro do Wrangler no
+   log (ex.: binding D1 com outro `database_id`, `wrangler.jsonc`
+   inválido). Nada é publicado se o `wrangler deploy` falhar — o
+   Worker live continua na versão anterior.
+4. **Falha em "Verificar saúde":** o deploy subiu, mas
+   `/api/health` não respondeu `{"ok":true}` em 30 s. Confira o
+   Worker em Workers & Pages → central-do-casal-api → Logs, e rode
+   `curl https://central-do-casal-api.leoonardomudrek.workers.dev/api/health`.
+5. **Republicar manualmente** (sem esperar o próximo push): aba
+   Actions → "Deploy do Worker (Cloudflare)" → Run workflow. Ou, no
+   terminal do Leonardo: `cd worker && npm run db:migrate && npm
+   run deploy`.
+6. Depois de um deploy, os testes de contrato B5/B6 em
+   `app/test/contract/worker.test.mjs` devem estar habilitados e passar
+   (habilitados em 06/12/2026, após o deploy do Worker novo).
+
+## Deploy concluído (06/12/2026)
+
+A migração 0002 foi aplicada no D1 remoto e o Worker novo foi publicado
+via API (`cf.py deploy`) em 06/12/2026 — deployment `e84031cc`. Verificado
+ao vivo: `/api/health` ok, 401 sem token, join num 2º aparelho com a
+mesma pessoa **não** invalida o token do 1º (B5), merge por campo
+funciona (B6), e a suíte completa está verde com 0 skips (79 unit + 14
+contrato live + 11 BDD).
+
+O que era "pendente de deploy" (evolução testes-ci-cd, 04/12/2026):
 
 - **B5** — vários tokens por pessoa: migração
   `migrations/0002_multi_token_per_person.sql` (remove o
   `UNIQUE(couple_id, person)`) + join com `INSERT` simples em
-  `src/index.ts`. Até o deploy, entrar com a mesma pessoa num 2º
-  aparelho invalida o token do 1º; o front já detecta o 401 e pede
-  re-entrada.
+  `src/index.ts`.
 - **B6** — merge por campo no `mergeStates` (`src/index.ts`, espelho de
   `src/app/core/cloud/sync-logic.ts`): `wantedBy` por pessoa via
-  `wantedAt` e notas por pessoa. Até o deploy, o Worker live ainda faz
-  last-write-wins do item inteiro.
+  `wantedAt` e notas por pessoa.
 - **B8** — `writeState` ordenado (tombstones/deletes primeiro). Cada
   `db.batch()` é atômico segundo a doc oficial da Cloudflare (falha num
   statement aborta/rollback a sequência inteira); entre lotes de 50 não
   há atomicidade, e a ordem nova faz uma falha parcial só perder edições
   (o front tenta de novo), nunca ressuscitar itens apagados.
-
-Para implantar: `npm run db:migrate` (aplica a 0002 no D1 remoto) e
-`npm run deploy`. Depois, os dois testes de contrato marcados como
-`test.skip` ("pendente de deploy") em
-`app/test/contract/worker.test.mjs` devem ser habilitados e passar.
 
 ## Desenvolvimento local
 ```bash
