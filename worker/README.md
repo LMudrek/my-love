@@ -4,17 +4,30 @@ API da central do casal. O Worker é o único ponto que fala com o D1;
 o front (Angular) nunca acessa o banco direto.
 
 ## O que faz
-- `POST /api/couple` — cria a central (código de 6 caracteres) + membro.
+- `POST /api/couple` — cria a central (código de 8 caracteres) + membro.
+  Rate limit: 50 criações por IP por hora → 429 (AD-015).
 - `POST /api/couple/join` — entra na central com o código (rate limit:
-  10 falhas por código em 10 minutos).
+  10 falhas por código em 10 minutos + 30 tentativas por IP em 10 min,
+  independente do código). Aceita códigos de 8 (novos) e de 6 (antigos,
+  até expirarem); código expirado devolve 404 igual a inexistente.
+- `POST /api/couple/regenerate-code` — exige token válido; gera um novo
+  código de 8 caracteres, invalida o anterior e devolve o novo.
 - `GET /api/sync` — lê títulos, rolês e tombstones da central.
 - `PUT /api/sync` — grava o estado com merge last-write-wins + tombstones.
+  413 se o corpo passa de 256 KB ou há mais de 200 títulos, 200 rolês
+  ou 200 tombstones; só campos da allowlist são persistidos.
 - `GET /api/health` — `{ok: true}`.
 
 Autorização: `Authorization: Bearer <member_token>`. O token é gerado
 aqui, devolvido UMA vez na criação/entrada e guardado no navegador do
 membro. No D1 fica só o SHA-256 dele. Sem token válido: 401, sem ler
 nem escrever nada. Toda query filtra por `couple_id` do token.
+**O token expira em 90 dias, renovado a cada uso autenticado
+(sliding);** token expirado ou revogado → 401. A cada uso autenticado
+o Worker atualiza `last_seen_at` + `last_ip` do membro.
+CORS: só `https://my-love-4kk.pages.dev` e `http://localhost:4200`
+recebem `Access-Control-Allow-Origin` — o site antigo
+`lmudrek.github.io/my-love/` não sincroniza mais (deve ser desativado).
 
 ## Ligar (Leonardo, na conta Cloudflare gratuita)
 1. Criar conta em https://dash.cloudflare.com/sign-up (plano grátis,
@@ -150,6 +163,20 @@ O que era "pendente de deploy" (evolução testes-ci-cd, 04/12/2026):
 ```bash
 npm run dev          # wrangler dev (D1 local com --local no migrate)
 npm run typecheck    # tsc --noEmit
+```
+
+Testes de contrato contra o Worker local:
+```bash
+WORKER_URL=http://localhost:8787 npm run test:contract
+```
+O rate limit é real no local: o teste `zz-rate-limit` (último da suíte)
+consome o orçamento de 50 creates/hora do IP, então uma segunda execução
+completa dentro da mesma hora falha com 429. Para rodar de novo, zere o
+D1 local (`rm -rf .wrangler/state/v3/d1`, aplique as migrações de novo e
+reinicie o `wrangler dev`). Contagens exatas (51º create → 429; 31º join
+→ 429), com o arquivo sozinho e D1 zerado:
+```bash
+WORKER_URL=http://localhost:8787 RATE_LIMIT_EXACT=1 node --test test/contract/zz-rate-limit.test.mjs
 ```
 
 ## Limites do plano grátis (verificados 04/12/2026)
