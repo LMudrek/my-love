@@ -93,21 +93,9 @@ desativar o Pages em Settings → Pages do repositório, para o site antigo
 sair do ar de vez — remover o workflow impede novos deploys, mas não apaga
 o site já publicado.
 
-**CI** (`.github/workflows/test.yml`): roda em todo push e pull request na
-`main`, no runner `ubuntu-latest` com Node 24 — `npm ci`, `npm run build`,
-`npx tsc --noEmit -p tsconfig.spec.json` e `npm test` (unit + contrato +
-BDD, sem Chrome; `ng test` / Karma não rodam aqui — sem navegador — e
-ficam para o futuro). Os testes de contrato batem no Worker live, só em
-endpoints públicos, sem token; se só eles falharem, pode ser o Worker fora
-do ar — confira `GET /api/health` antes de culpar o código. Se qualquer
-passo falhar, o workflow fica vermelho. Ativar branch protection exigindo
-o CI verde é passo manual do Leonardo no GitHub.
+**CI** (`.github/workflows/feature-pr.yml`, "CI — feature para PR"): roda em push de `feature/**` e `hotfix/**` e em pull request para a `main`, no runner `ubuntu-latest` com Node 24 — `npm install`, `npm run build`, `npx tsc --noEmit -p tsconfig.app.json` + `tsconfig.tests.json` + `worker/tsconfig.json` e `npm test` (unit + contrato + BDD, sem Chrome; `ng test` / Karma não rodam aqui — sem navegador — e ficam para a evolução de E2E). Depois do CI, o workflow abre o PR para a `main` sozinho (se ainda não existir um aberto da branch). Os testes de contrato batem no Worker live, só em endpoints públicos, sem token; se só eles falharem, pode ser o Worker fora do ar — confira `GET /api/health` antes de culpar o código. Se qualquer passo falhar, o workflow fica vermelho e o PR não pode ser mergeado — a `main` é protegida (PR obrigatório + check verde, regra criada em 06/12/2026).
 
-**Deploy do Worker por CI (futuro, não feito)**: hoje o Worker é publicado
-manualmente (ver `worker/README.md`). Para o CI publicar o Worker seria
-preciso um token de deploy da Cloudflare guardado como GitHub Secret (ex.:
-`CLOUDFLARE_API_TOKEN`) e um job de deploy no workflow — nenhum token foi
-criado nesta evolução.
+**Deploy do Worker por CI**: o Worker é publicado pelo workflow `.github/workflows/deploy.yml` ("Deploy — Cloudflare") a cada push na `main` (ver `worker/README.md`): migrações D1 + `wrangler deploy` + health check. O deploy usa o secret `CLOUDFLARE_API_TOKEN` do repo. O processo completo de release está em `RELEASING.md`.
 
 ## Estrutura
 ```
