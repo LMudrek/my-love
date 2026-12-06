@@ -37,10 +37,10 @@ function role(partial) {
 }
 
 describe('generateInviteCode', () => {
-  it('gera 6 caracteres sem ambíguos', () => {
+  it('gera 8 caracteres sem ambíguos', () => {
     for (let i = 0; i < 50; i++) {
       const code = generateInviteCode();
-      assert.equal(code.length, 6);
+      assert.equal(code.length, 8);
       assert.equal(isValidInviteCode(code), true);
       assert.doesNotMatch(code, /[01IOl]/);
     }
@@ -49,7 +49,9 @@ describe('generateInviteCode', () => {
     assert.equal(isValidInviteCode('ABC123'), false); // tem 1
     assert.equal(isValidInviteCode('ABCDE'), false);
     assert.equal(isValidInviteCode('abcdef'), false);
-    assert.equal(isValidInviteCode('ABCD2F'), true);
+    assert.equal(isValidInviteCode('ABCD2F'), true); // antigo, 6 caracteres — ainda vale
+    assert.equal(isValidInviteCode('ABCD2FGH'), true); // novo, 8 caracteres
+    assert.equal(isValidInviteCode('ABCD2FG'), false); // 7 caracteres — nem 6 nem 8
   });
 });
 
