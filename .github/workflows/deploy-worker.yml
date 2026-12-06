@@ -1,0 +1,91 @@
+# Deploy do Worker — Central do Casal (REQ-12, evolução testes-ci-cd)
+#
+# Publica o Worker (Cloudflare Workers + D1) SÓ depois que os testes
+# passam na main. O front (Cloudflare Pages, projeto my-love) já faz
+# deploy automático a cada push na main; este workflow cobre o backend.
+#
+# Gatilhos:
+#   - workflow_run: quando o workflow "Testes (build + tipos + testes)"
+#     conclui com sucesso na main. O deploy NUNCA roda se os testes
+#     falharam — a condição `if:` do job garante isso.
+#   - workflow_dispatch: manual, na aba Actions. ATENÇÃO: o disparo
+#     manual NÃO roda os testes; use só quando o run de testes da
+#     mesma revisão já passou, ou para republicar de emergência.
+#
+# Ordem dentro do job (importante — achado F5 da revisão the-judge):
+#   1. migrações D1 remotas, 2. wrangler deploy, 3. verificação de
+#   saúde. Migração e deploy acontecem no mesmo job, com segundos de
+#   distância, para a janela de incompatibilidade (Worker novo + banco
+#   antigo, ou o inverso) ser a menor possível.
+#
+# Secrets necessários (repo → Settings → Secrets and variables →
+# Actions → New repository secret):
+#   - CLOUDFLARE_API_TOKEN — token de API da Cloudflare com os escopos
+#     Account > Workers Scripts > Edit  E  Account > D1 > Edit, na conta
+#     do Leonardo. Sem o escopo D1 Edit, a migração falha com 403.
+#     Crie com expiração curta e revogue depois de usar, se preferir.
+#   - CLOUDFLARE_ACCOUNT_ID — o id da conta (99aa3b74cb72f08848bb813799a5a523).
+#     O account id NÃO é segredo (ele aparece em URLs do dashboard), por
+#     isso vai direto no arquivo como variável de ambiente; só o token é
+#     secret. Pode também ser criado como secret com o mesmo nome — o
+#     valor do secret prevalece sobre o valor fixo do arquivo.
+name: Deploy do Worker (Cloudflare)
+
+on:
+  workflow_run:
+    workflows: ["Testes (build + tipos + testes)"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+# Um deploy por vez; nunca cancelar um deploy em andamento.
+concurrency:
+  group: deploy-worker
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Migrar D1 e publicar o Worker
+    runs-on: ubuntu-latest
+    # workflow_run: só deploya se os testes passaram. workflow_dispatch:
+    # disparo manual (o autor assume a responsabilidade — ver o cabeçalho).
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || '99aa3b74cb72f08848bb813799a5a523' }}
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v4
+        with:
+          # No workflow_run, usa a revisão que os testes acabaram de
+          # validar; no disparo manual, usa a ref escolhida na aba Actions.
+          ref: ${{ github.event.workflow_run.head_sha || github.ref }}
+
+      - name: Configurar Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+
+      - name: Instalar dependências do Worker (npm ci)
+        run: npm ci
+
+      - name: Verificar tipos do Worker
+        run: npx tsc --noEmit
+
+      - name: Aplicar migrações D1 (remoto)
+        run: npx wrangler d1 migrations apply central-do-casal --remote
+
+      - name: Publicar o Worker
+        run: npx wrangler deploy
+
+      - name: Verificar saúde do Worker publicado
+        run: |
+          url="https://central-do-casal-api.leoonardomudrek.workers.dev/api/health"
+          body="$(curl -fsS --max-time 30 "$url")"
+          echo "GET $url -> $body"
+          test "$body" = '{"ok":true}'
