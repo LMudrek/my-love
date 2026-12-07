@@ -1,13 +1,16 @@
-# Deploy do Worker — Central do Casal (REQ-12, evolução testes-ci-cd)
+# Deploy — Cloudflare — Central do Casal (evolução git-flow-releasing)
 #
-# Publica o Worker (Cloudflare Workers + D1) SÓ depois que os testes
-# passam na main. O front (Cloudflare Pages, projeto my-love) já faz
-# deploy automático a cada push na main; este workflow cobre o backend.
+# Publica o Worker (Cloudflare Workers + D1) a cada push na `main`.
+# O front (Cloudflare Pages, projeto my-love) já faz deploy automático
+# a cada push na main; este workflow cobre o backend.
 #
 # Gatilhos:
-#   - workflow_run: quando o workflow "Testes (build + tipos + testes)"
-#     conclui com sucesso na main. O deploy NUNCA roda se os testes
-#     falharam — a condição `if:` do job garante isso.
+#   - push na main: merge de PR. O portão é a proteção da main (PR
+#     obrigatório + check verde do `feature-pr.yml`) — um push na main
+#     só existe via merge testado, então o deploy só vê revisões
+#     testadas. O gatilho antigo por conclusão do workflow de testes
+#     saiu do desenho (AD-021): o evento falhou silenciosamente após
+#     os runs #46–48 (OQ-1 resolvida).
 #   - workflow_dispatch: manual, na aba Actions. ATENÇÃO: o disparo
 #     manual NÃO roda os testes; use só quando o run de testes da
 #     mesma revisão já passou, ou para republicar de emergência.
@@ -29,12 +32,13 @@
 #     isso vai direto no arquivo como variável de ambiente; só o token é
 #     secret. Pode também ser criado como secret com o mesmo nome — o
 #     valor do secret prevalece sobre o valor fixo do arquivo.
-name: Deploy do Worker (Cloudflare)
+#
+# Sem lockfile (decisão do Leonardo, 06/12/2026, AD-018): `npm install`
+# aqui, sem `cache: npm` no setup-node (o cache exige lockfile).
+name: Deploy — Cloudflare
 
 on:
-  workflow_run:
-    workflows: ["Testes (build + tipos + testes)"]
-    types: [completed]
+  push:
     branches: [main]
   workflow_dispatch:
 
@@ -47,9 +51,6 @@ jobs:
   deploy:
     name: Migrar D1 e publicar o Worker
     runs-on: ubuntu-latest
-    # workflow_run: só deploya se os testes passaram. workflow_dispatch:
-    # disparo manual (o autor assume a responsabilidade — ver o cabeçalho).
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || '99aa3b74cb72f08848bb813799a5a523' }}
@@ -59,25 +60,19 @@ jobs:
     steps:
       - name: Checkout do código
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          # No workflow_run, usa a revisão que os testes acabaram de
-          # validar; no disparo manual, usa a ref escolhida na aba Actions.
-          ref: ${{ github.event.workflow_run.head_sha || github.ref }}
 
       - name: Configurar Node 24
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: worker/package-lock.json
 
-      - name: Instalar dependências do Worker (npm ci)
-        run: npm ci
+      - name: Instalar dependências do Worker (npm install)
+        run: npm install
 
-      # S-14: mesmo audit do workflow de testes, mas no lockfile do
-      # Worker (o audit da raiz não cobre worker/package-lock.json).
-      # O Worker é o artefato que vai para produção, então suas
-      # dependências também bloqueiam o deploy se houver High/Critical.
+      # S-14: mesmo audit do workflow de testes, mas nas dependências do
+      # Worker (o audit da raiz não cobre o worker/). O Worker é o
+      # artefato que vai para produção, então suas dependências também
+      # bloqueiam o deploy se houver High/Critical.
       - name: Auditar dependências do Worker (npm audit, High+)
         run: npm audit --audit-level=high
 

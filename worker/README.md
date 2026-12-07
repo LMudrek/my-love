@@ -61,7 +61,7 @@ recebem `Access-Control-Allow-Origin` — o site antigo
 1. No dashboard Cloudflare: Workers & Pages → Create → Pages →
    Connect to Git → escolher o repo `LMudrek/my-love`.
 2. Build: Framework preset `Angular`; Build command
-   `npm ci && npm run build`; Output directory
+   `npm install && npm run build`; Output directory
    `dist/central-do-casal/browser`; Root directory `app`
    (o projeto Angular mora em `app/`, não na raiz do repo).
 3. Deploy. A partir daí, cada push na `main` publica sozinho e
@@ -71,20 +71,24 @@ recebem `Access-Control-Allow-Origin` — o site antigo
 
 ## CI/CD de deploy (Worker — GitHub Actions)
 
-O deploy do Worker é automático, mas **só depois que os testes passam
-na `main`**. Workflow: `.github/workflows/deploy-worker.yml`.
+O deploy do Worker é automático a cada push na `main`. Workflow:
+`.github/workflows/deploy.yml` (nome de exibição "Deploy — Cloudflare").
 
-- **Gatilho automático:** `workflow_run` — quando o workflow "Testes
-  (build + tipos + testes)" conclui com **sucesso** na `main`. Se os
-  testes falharem, o deploy não roda (condição `if:` do job).
+- **Gatilho automático:** push na `main` (merge de PR). O portão é a
+  proteção da `main` (PR obrigatório + check verde do
+  `feature-pr.yml`): um push na `main` só existe via merge testado,
+  então o deploy só vê revisões testadas. O `workflow_run` saiu do
+  desenho (AD-021 — o evento falhou silenciosamente após os runs
+  #46–48; ver OQ-1 na spec de git-flow).
 - **Gatilho manual:** `workflow_dispatch` na aba Actions do repo →
-  "Deploy do Worker (Cloudflare)" → Run workflow. Não roda os testes:
+  "Deploy — Cloudflare" → Run workflow. Não roda os testes:
   use só quando o run de testes da mesma revisão já passou, ou para
   republicar de emergência.
-- **O que o job faz, em ordem:** checkout da revisão validada →
-  `npm ci` em `worker/` → `tsc --noEmit` → `wrangler d1 migrations
-  apply central-do-casal --remote` → `wrangler deploy` → verificação
-  `GET /api/health` (espera `{"ok":true}`, falha se for outra coisa).
+- **O que o job faz, em ordem:** checkout → `npm install` em `worker/`
+  → `npm audit --audit-level=high` → `tsc --noEmit` → `wrangler d1
+  migrations apply central-do-casal --remote` → `wrangler deploy` →
+  verificação `GET /api/health` (espera `{"ok":true}`, falha se for
+  outra coisa).
   Migração e deploy acontecem no mesmo job, com segundos de distância,
   para a janela de incompatibilidade entre Worker e banco ser mínima
   (ver F5, achado da revisão the-judge).
@@ -112,8 +116,8 @@ logs: o Wrangler o recebe só como variável de ambiente.
 
 ### Se o deploy falhar
 
-1. Abra o run na aba **Actions** do repo → "Deploy do Worker
-   (Cloudflare)" → o run vermelho → o job `deploy`. O log mostra
+1. Abra o run na aba **Actions** do repo → "Deploy — Cloudflare"
+   → o run vermelho → o job `deploy`. O log mostra
    qual passo falhou.
 2. **Falha em "Aplicar migrações D1":** quase sempre é o token sem
    escopo D1 Edit (erro 403) ou o banco com outro nome. Confira os
@@ -128,7 +132,7 @@ logs: o Wrangler o recebe só como variável de ambiente.
    Worker em Workers & Pages → central-do-casal-api → Logs, e rode
    `curl https://central-do-casal-api.leoonardomudrek.workers.dev/api/health`.
 5. **Republicar manualmente** (sem esperar o próximo push): aba
-   Actions → "Deploy do Worker (Cloudflare)" → Run workflow. Ou, no
+   Actions → "Deploy — Cloudflare" → Run workflow. Ou, no
    terminal do Leonardo: `cd worker && npm run db:migrate && npm
    run deploy`.
 6. Depois de um deploy, os testes de contrato B5/B6 em
