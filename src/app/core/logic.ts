@@ -3,6 +3,7 @@ import { RoleItem, TitleItem } from './models';
 /** Pure list derivations — the matching rule lives here, not in the UI. */
 
 export interface TitleLists {
+  unmarked: TitleItem[];
   onlyLeonardo: TitleItem[];
   onlyJulia: TitleItem[];
   together: TitleItem[];
@@ -13,6 +14,9 @@ export interface TitleLists {
 export function deriveTitleLists(titles: TitleItem[]): TitleLists {
   const quero = titles.filter((t) => t.status === 'quero');
   return {
+    // Sem marcação, o item não cai em nenhuma lista de voto — sem este
+    // grupo ele some da tela e não há como marcá-lo (bug achado pelo E2E).
+    unmarked: quero.filter((t) => t.wantedBy.length === 0),
     onlyLeonardo: quero.filter(
       (t) => t.wantedBy.includes('leonardo') && !t.wantedBy.includes('julia'),
     ),
@@ -28,6 +32,7 @@ export function deriveTitleLists(titles: TitleItem[]): TitleLists {
 }
 
 export interface RoleLists {
+  unmarked: RoleItem[];
   onlyLeonardo: RoleItem[];
   onlyJulia: RoleItem[];
   together: RoleItem[];
@@ -38,6 +43,8 @@ export interface RoleLists {
 export function deriveRoleLists(roles: RoleItem[]): RoleLists {
   const ideias = roles.filter((r) => r.status === 'ideia');
   return {
+    // Idem ao de títulos: sem este grupo, o rolê recém-criado some da tela.
+    unmarked: ideias.filter((r) => r.wantedBy.length === 0),
     onlyLeonardo: ideias.filter(
       (r) => r.wantedBy.includes('leonardo') && !r.wantedBy.includes('julia'),
     ),

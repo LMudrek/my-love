@@ -1,6 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
-import { catchError, map, Observable, of } from 'rxjs';
+import { map, Observable, of } from 'rxjs';
 import { TitleSearchResult } from '../models';
 import { TitleProvider } from './title-provider';
 
@@ -50,7 +50,9 @@ export class TvMazeProvider implements TitleProvider {
             } satisfies TitleSearchResult;
           }),
         ),
-        catchError(() => of([])),
+        // Sem catchError de propósito: se a TVMaze falhar, o erro chega
+        // ao componente, que mostra o role="alert" (REQ-13). Engolir o
+        // erro aqui faria a UI dizer "Nada encontrado", mentindo.
       );
   }
 }

@@ -1,0 +1,65 @@
+import { test, expect } from '@playwright/test';
+import { cardIn, listGroup } from './helpers/lists';
+import { makeRole, makeTitle, seedState } from './helpers/state';
+
+test('Troca de abas preserva os dados', async ({ page }) => {
+  await seedState(page, {
+    titles: [makeTitle({ title: 'Duna 2', kind: 'filme', wantedBy: ['leonardo'] })],
+    roles: [makeRole({ title: 'Jantar italiano', type: 'jantar', wantedBy: ['julia'] })],
+  });
+  await page.goto('/');
+
+  await expect(cardIn(listGroup(page, 'Só o Leo quer'), 'Duna 2')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Rolês' }).click();
+  await expect(page.getByRole('button', { name: 'Rolês' })).toHaveAttribute('aria-current', 'page');
+  await expect(cardIn(listGroup(page, 'Só a Júlia quer'), 'Jantar italiano')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Filmes e séries' }).click();
+  await expect(page.getByRole('button', { name: 'Filmes e séries' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await expect(cardIn(listGroup(page, 'Só o Leo quer'), 'Duna 2')).toBeVisible();
+});
+
+test('Recarregar volta para Filmes e séries e Ver com exemplos preenche', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Rolês' }).click();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Filmes e séries' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+
+  await page.getByRole('button', { name: 'Ver com exemplos' }).click();
+  await expect(
+    cardIn(listGroup(page, 'Ver juntos'), 'Exemplo: uma série que os dois querem ver'),
+  ).toBeVisible();
+  await expect(
+    cardIn(listGroup(page, 'Só o Leo quer'), 'Exemplo: um filme só do Leo'),
+  ).toBeVisible();
+
+  await page.getByRole('button', { name: 'Rolês' }).click();
+  await expect(
+    cardIn(listGroup(page, 'Ir juntos'), 'Exemplo: jantar no nosso lugar favorito'),
+  ).toBeVisible();
+});
+
+test('Listas vazias mostram textos de vazio', async ({ page }) => {
+  await page.goto('/');
+
+  await expect(page.getByText('Nada por aqui ainda.')).toBeVisible();
+  await expect(page.getByText('Nada sem marcação por aqui.')).toBeVisible();
+  await expect(
+    page.getByText('Quando os dois marcarem o mesmo título, ele aparece aqui.'),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ver com exemplos' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Rolês' }).click();
+  await expect(page.getByText('Nenhum rolê ainda.')).toBeVisible();
+  await expect(page.getByText('Nada sem marcação por aqui.')).toBeVisible();
+  await expect(
+    page.getByText('Quando os dois marcarem o mesmo rolê, ele aparece aqui.'),
+  ).toBeVisible();
+});

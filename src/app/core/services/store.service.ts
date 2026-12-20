@@ -92,7 +92,11 @@ export class StoreService {
   }
 
   setTitleWhereToWatch(id: string, whereToWatch: string): void {
-    this.updateTitle(id, (t) => ({ ...t, whereToWatch: whereToWatch.trim() || undefined }));
+    // '' é um valor (o campo foi limpo) e precisa serializar e propagar
+    // no merge: `undefined` some no JSON e os dois merges (front e
+    // Worker) pulam `undefined` do lado mais novo, então o valor antigo
+    // sobrevivia (F1). A string vazia é definida e vence no merge.
+    this.updateTitle(id, (t) => ({ ...t, whereToWatch: whereToWatch.trim() }));
   }
 
   removeTitle(id: string): void {

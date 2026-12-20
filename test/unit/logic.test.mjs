@@ -41,6 +41,23 @@ describe('toggleWanted', () => {
 });
 
 describe('deriveTitleLists', () => {
+  it('puts an unmarked "quero" title in "unmarked" and nowhere else', () => {
+    const lists = deriveTitleLists([
+      title({ id: 'a' }),
+      title({ id: 'b', wantedBy: ['leonardo'] }),
+    ]);
+    assert.deepEqual(
+      lists.unmarked.map((t) => t.id),
+      ['a'],
+    );
+    assert.deepEqual(
+      lists.onlyLeonardo.map((t) => t.id),
+      ['b'],
+    );
+    assert.deepEqual(lists.together, []);
+    assert.deepEqual(lists.onlyJulia, []);
+  });
+
   it('moves a title to "together" only when both marked it', () => {
     const lists = deriveTitleLists([
       title({ id: 'a', wantedBy: ['leonardo'] }),
@@ -64,6 +81,23 @@ describe('deriveTitleLists', () => {
 });
 
 describe('deriveRoleLists', () => {
+  it('puts an unmarked "ideia" rolê in "unmarked" and nowhere else', () => {
+    const lists = deriveRoleLists([
+      role({ id: 'a' }),
+      role({ id: 'b', wantedBy: ['julia'] }),
+    ]);
+    assert.deepEqual(
+      lists.unmarked.map((r) => r.id),
+      ['a'],
+    );
+    assert.deepEqual(
+      lists.onlyJulia.map((r) => r.id),
+      ['b'],
+    );
+    assert.deepEqual(lists.together, []);
+    assert.deepEqual(lists.onlyLeonardo, []);
+  });
+
   it('moves a rolê to "together" only when both marked it, and done rolês leave the idea lists', () => {
     const lists = deriveRoleLists([
       role({ id: 'a', wantedBy: ['julia'] }),
