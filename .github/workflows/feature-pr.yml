@@ -1,12 +1,13 @@
 # CI — feature para PR — Central do Casal (evolução git-flow-releasing)
 #
 # Roda em push de feature/* e hotfix/* e em PR para a main: build +
-# tipos + suíte Node (npm test). Depois do CI, abre o PR para a main
-# sozinho (job open-pr) se ainda não existir um aberto daquela branch.
+# tipos + suíte Node (npm test) no job `ci`, e os testes E2E
+# (Playwright) no job `e2e` separado. Depois do CI, abre o PR para a
+# main sozinho (job open-pr) se ainda não existir um aberto daquela branch.
 #
 # NENHUM deploy acontece a partir daqui: o front deploya pelo Pages e
 # o Worker pelo `deploy.yml`, ambos por push na main (merge de PR).
-# A main é protegida (PR obrigatório + este check verde); um PR com
+# A main é protegida (PR obrigatório + os checks verdes); um PR com
 # CI vermelho abre mesmo assim, mas não pode ser mergeado.
 #
 # Sem lockfile (decisão do Leonardo, 06/12/2026, AD-018): `npm install`
@@ -14,7 +15,9 @@
 # verde é o portão de reprodutibilidade.
 #
 # Testes de navegador (ng test / Karma) NÃO rodam aqui — não há Chrome
-# no runner (nem na VM); ficam para a evolução de E2E (só no CI).
+# no runner (nem na VM). O E2E (Playwright) roda SÓ no CI, no job `e2e`:
+# o Chromium é instalado pelo workflow e nenhum navegador é baixado
+# fora dele.
 name: CI — feature para PR
 
 on:
@@ -69,6 +72,61 @@ jobs:
           echo "::error::CI falhou. Reproduza localmente com: npm install && npm run build && npx tsc --noEmit -p tsconfig.app.json && npx tsc --noEmit -p tsconfig.tests.json && npx tsc --noEmit -p worker/tsconfig.json && npm test"
           echo "O passo que falhou está acima, com o nome dele no log."
           echo "Se falhou só o teste de contrato, pode ser o Worker live fora do ar — confira GET /api/health antes de culpar o código."
+
+  e2e:
+    # Job separado do `ci` (AD-014, evolução testes-funcionais-interface):
+    # o rate limit do Worker é por IP (50 creates/hora, 30 joins/10 min).
+    # A suíte de contrato (job `ci`) já consome o budget do IP dela; o
+    # E2E precisa de ~13 creates + ~22 joins, então roda num runner
+    # próprio, com budget próprio. Como passo do `ci`, um dos dois 429.
+    # O nome do job é o check que a proteção da main deve exigir
+    # (regra 87462958) — a incluir após o upload desta branch.
+    name: Testes E2E (Playwright)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Configurar Node 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+
+      - name: Instalar dependências (npm install)
+        run: npm install
+
+      - name: Build de produção
+        run: npm run build
+
+      - name: Verificar tipos (app + testes + E2E + Worker)
+        run: npx tsc --noEmit -p tsconfig.app.json && npm run test:compile && npx tsc --noEmit -p worker/tsconfig.json
+
+      - name: Instalar Chromium (Playwright)
+        run: npx playwright install --with-deps chromium
+
+      - name: Conferir o Worker ao vivo
+        run: curl -fsS https://central-do-casal-api.leoonardomudrek.workers.dev/api/health
+
+      - name: Rodar os testes E2E
+        run: npm run test:e2e
+
+      # Diagnóstico: se qualquer passo acima falhar, este passo deixa no
+      # log como reproduzir localmente (o E2E em si só roda no CI).
+      - name: Como reproduzir a falha localmente
+        if: failure()
+        run: |
+          echo '::error::E2E falhou. Os testes E2E só rodam no CI (não há Chromium nesta máquina). Para reproduzir, instale o Chromium com npx playwright install chromium e rode npm run test:e2e.'
+          echo "Se falhou um cenário de central/sync, pode ser o Worker live fora do ar — confira GET /api/health antes de culpar o código."
+
+      - name: Subir artefatos de falha (test-results, playwright-report)
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: e2e-failure-artifacts
+          path: |
+            test-results/
+            playwright-report/
+          retention-days: 7
 
   open-pr:
     # Abre o PR para a main sozinho (AD-025). Roda sempre após o `ci`

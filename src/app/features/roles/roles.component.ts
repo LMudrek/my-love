@@ -195,6 +195,12 @@ export class RolesComponent {
     const lists = this.store.roleLists();
     return [
       {
+        key: 'unmarked',
+        label: 'Ainda sem marcação',
+        items: lists.unmarked,
+        empty: 'Nada sem marcação por aqui.',
+      },
+      {
         key: 'together',
         label: 'Ir juntos',
         items: lists.together,

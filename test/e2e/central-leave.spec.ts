@@ -1,0 +1,83 @@
+import { test, expect } from '@playwright/test';
+import { createCentral, joinCentral, syncNow, twoContexts } from './helpers/central';
+import { acceptNextDialog, dismissNextDialog } from './helpers/dialogs';
+import { cardIn, listGroup } from './helpers/lists';
+import { makeTitle, seedState } from './helpers/state';
+
+test('Entrar com dados locais pede confirmação e migra', async ({ browser }) => {
+  const { pageA, pageB } = await twoContexts(browser);
+  await pageA.goto('/');
+  const code = await createCentral(pageA, 'leonardo');
+
+  await seedState(pageB, {
+    titles: [makeTitle({ title: 'Duna 2', kind: 'filme', wantedBy: ['julia'] })],
+  });
+  await pageB.goto('/');
+  await expect(cardIn(listGroup(pageB, 'Só a Júlia quer'), 'Duna 2')).toBeVisible();
+
+  const dialogText = acceptNextDialog(pageB);
+  await pageB.getByLabel('Quem é você aqui?').selectOption('julia');
+  await pageB.getByLabel('Código de convite').fill(code);
+  await pageB.getByRole('button', { name: 'Entrar com código' }).click();
+  expect(await dialogText).toContain(
+    'Você já tem títulos e rolês neste aparelho. Eles serão enviados para esta central. Continuar?',
+  );
+  await expect(pageB.locator('section.couple p.status')).toContainText('Conectado à central');
+  await expect(pageB.locator('footer')).toContainText('sincronizado na nossa central');
+
+  // A recebe o título local de B depois do sync.
+  await syncNow(pageA);
+  await expect(cardIn(listGroup(pageA, 'Só a Júlia quer'), 'Duna 2')).toBeVisible();
+});
+
+test('Sair da central mantém os dados e para de sincronizar', async ({ browser }) => {
+  const { pageA, pageB } = await twoContexts(browser);
+  await seedState(pageA, {
+    titles: [makeTitle({ title: 'Duna 2', kind: 'filme', wantedBy: ['leonardo'] })],
+  });
+  await pageA.goto('/');
+  await pageB.goto('/');
+
+  const code = await createCentral(pageA, 'leonardo');
+  await joinCentral(pageB, code, 'julia');
+  await expect(cardIn(listGroup(pageB, 'Só o Leo quer'), 'Duna 2')).toBeVisible();
+
+  const dialogText = acceptNextDialog(pageB);
+  await pageB.getByRole('button', { name: 'Sair da central' }).click();
+  expect(await dialogText).toContain(
+    'Sair da central? Os dados continuam neste aparelho, só param de sincronizar.',
+  );
+  await expect(pageB.locator('footer')).toContainText('Os dados ficam só neste navegador');
+  await expect(pageB.getByRole('button', { name: 'Criar nossa central' })).toBeVisible();
+  await expect(cardIn(listGroup(pageB, 'Só o Leo quer'), 'Duna 2')).toBeVisible();
+
+  // A muda algo e sincroniza; B não recebe (polling parado — um ciclo
+  // inteiro de 15 s passa sem nada chegar).
+  await cardIn(listGroup(pageA, 'Só o Leo quer'), 'Duna 2')
+    .getByRole('button', { name: 'Júlia quer ver' })
+    .click();
+  await syncNow(pageA);
+  await pageB.waitForTimeout(20_000);
+  await expect(cardIn(listGroup(pageB, 'Ver juntos'), 'Duna 2')).toHaveCount(0);
+  await expect(cardIn(listGroup(pageB, 'Só o Leo quer'), 'Duna 2')).toBeVisible();
+});
+
+test('Recusar entrar com dados locais não entra', async ({ browser }) => {
+  const { pageA, pageB } = await twoContexts(browser);
+  await pageA.goto('/');
+  const code = await createCentral(pageA, 'leonardo');
+
+  await seedState(pageB, {
+    titles: [makeTitle({ title: 'Duna 2', kind: 'filme', wantedBy: ['julia'] })],
+  });
+  await pageB.goto('/');
+
+  const dialogText = dismissNextDialog(pageB);
+  await pageB.getByLabel('Quem é você aqui?').selectOption('julia');
+  await pageB.getByLabel('Código de convite').fill(code);
+  await pageB.getByRole('button', { name: 'Entrar com código' }).click();
+  expect(await dialogText).toContain('Você já tem títulos e rolês neste aparelho.');
+  await expect(pageB.getByRole('button', { name: 'Criar nossa central' })).toBeVisible();
+  await expect(pageB.locator('footer')).toContainText('Os dados ficam só neste navegador');
+  await expect(cardIn(listGroup(pageB, 'Só a Júlia quer'), 'Duna 2')).toBeVisible();
+});

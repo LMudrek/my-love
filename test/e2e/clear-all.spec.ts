@@ -1,0 +1,51 @@
+import { test, expect } from '@playwright/test';
+import { createCentral, joinCentral, syncBoth, syncNow, twoContexts } from './helpers/central';
+import { acceptNextDialog, dismissNextDialog } from './helpers/dialogs';
+import { cardIn, listGroup } from './helpers/lists';
+import { makeTitle, seedState } from './helpers/state';
+
+test('Apagar tudo num aparelho não ressuscita no outro', async ({ browser }) => {
+  const { pageA, pageB } = await twoContexts(browser);
+  await seedState(pageA, {
+    titles: [
+      makeTitle({ title: 'Duna 2', kind: 'filme', wantedBy: ['leonardo'] }),
+      makeTitle({ title: 'Interestelar', kind: 'filme', wantedBy: ['leonardo'] }),
+      makeTitle({ title: 'Blade Runner', kind: 'filme', wantedBy: ['leonardo'] }),
+    ],
+  });
+  await pageA.goto('/');
+  await pageB.goto('/');
+
+  const code = await createCentral(pageA, 'leonardo');
+  await joinCentral(pageB, code, 'julia');
+  await expect(listGroup(pageB, 'Só o Leo quer').locator('article.card')).toHaveCount(3);
+
+  const dialogText = acceptNextDialog(pageA);
+  await pageA.getByRole('button', { name: 'Apagar tudo' }).click();
+  expect(await dialogText).toContain(
+    'Apagar todos os títulos e rolês salvos neste navegador?',
+  );
+  await expect(pageA.getByText('Nada por aqui ainda.')).toBeVisible();
+
+  await syncBoth(pageA, pageB);
+  await expect(pageB.getByText('Nada por aqui ainda.')).toBeVisible({ timeout: 20_000 });
+
+  // B sincroniza de novo: nada volta (os tombstones seguram).
+  await syncNow(pageB);
+  await expect(pageB.getByText('Nada por aqui ainda.')).toBeVisible({ timeout: 20_000 });
+  await expect(listGroup(pageB, 'Só o Leo quer').locator('article.card')).toHaveCount(0);
+});
+
+test("Recusar 'Apagar tudo' não apaga nada", async ({ page }) => {
+  await seedState(page, {
+    titles: [makeTitle({ title: 'Duna 2', kind: 'filme', wantedBy: ['leonardo'] })],
+  });
+  await page.goto('/');
+
+  const dialogText = dismissNextDialog(page);
+  await page.getByRole('button', { name: 'Apagar tudo' }).click();
+  expect(await dialogText).toContain(
+    'Apagar todos os títulos e rolês salvos neste navegador?',
+  );
+  await expect(cardIn(listGroup(page, 'Só o Leo quer'), 'Duna 2')).toBeVisible();
+});

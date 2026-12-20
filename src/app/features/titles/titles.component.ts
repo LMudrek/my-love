@@ -336,6 +336,12 @@ export class TitlesComponent {
     const lists = this.store.titleLists();
     return [
       {
+        key: 'unmarked',
+        label: 'Ainda sem marcação',
+        items: lists.unmarked,
+        empty: 'Nada sem marcação por aqui.',
+      },
+      {
         key: 'together',
         label: 'Ver juntos',
         items: lists.together,
@@ -408,7 +414,7 @@ export class TitlesComponent {
       title,
       kind: this.manualKind(),
       year: this.manualYear(),
-      whereToWatch: this.manualWhere().trim() || undefined,
+      whereToWatch: this.manualWhere().trim(),
       source: 'manual',
     });
     this.manualTitle.set('');

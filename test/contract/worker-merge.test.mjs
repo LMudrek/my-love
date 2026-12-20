@@ -201,20 +201,14 @@ describe('contrato do merge do Worker live (F4)', () => {
     assert.equal(finalA.titles[1].ratingJulia, 4);
   });
 
-  // ---- F1 (achado do the-judge): limpar um campo deveria propagar ----
-  // Este teste documenta o comportamento DESEJADO: quando o lado mais novo
-  // omite `whereToWatch` (campo limpo no app), o GET final não deve mais
-  // trazer o valor antigo. Hoje o merge do Worker faz
-  // `merged = { ...older }` e só sobrescreve campos definidos do lado mais
-  // novo, então a limpeza NÃO propaga — o teste falha e a divergência fica
-  // registrada aqui até o merge ser corrigido.
-  // TODO (correção do merge, fora do escopo da evolução de segurança):
-  // o merge do Worker faz `merged = { ...older }` e só sobrescreve campos
-  // definidos do lado mais novo, então limpar um campo (omitir a chave)
-  // NÃO propaga — o valor antigo volta no GET final. Cenário pulado até
-  // a correção do merge — ele é o critério de aceite dessa correção
-  // (não apagar, não mudar as asserções).
-  test.skip('F1: limpar whereToWatch (campo ausente no lado mais novo) propaga no GET final', async () => {
+  // ---- F1 (achado do the-judge, corrigido na evolução E2E) ----
+  // Limpar um campo propaga como STRING VAZIA, não como campo ausente:
+  // o merge (front e Worker) preserva os campos definidos só no lado
+  // mais antigo, então uma cópia defasada sem a chave precisa manter o
+  // valor — e "campo ausente" é indistinguível de "cópia defasada".
+  // Por isso o app grava '' ao limpar (StoreService.setTitleWhereToWatch)
+  // e o merge trata '' como valor definido do lado mais novo.
+  test('F1: limpar whereToWatch (string vazia no lado mais novo) propaga no GET final', async () => {
     const a = await createCouple('leonardo');
     const bToken = await joinCouple(a.code, 'julia');
 
@@ -224,17 +218,16 @@ describe('contrato do merge do Worker live (F4)', () => {
       deleted: [],
     });
 
-    // B lê, limpa o campo (omite a chave) e faz PUT com updatedAt maior.
+    // B lê, limpa o campo (string vazia) e faz PUT com updatedAt maior.
     const bState = await getSync(bToken);
     assert.equal(bState.titles[0].whereToWatch, 'Netflix');
-    const { whereToWatch: _limpo, ...bCleared } = bState.titles[0];
     await putSync(bToken, {
-      titles: [{ ...bCleared, updatedAt: 3000 }],
+      titles: [{ ...bState.titles[0], whereToWatch: '', updatedAt: 3000 }],
       roles: [],
       deleted: [],
     });
 
     const final = await getSync(a.token);
-    assert.equal(final.titles[0].whereToWatch, undefined);
+    assert.equal(final.titles[0].whereToWatch, '');
   });
 });

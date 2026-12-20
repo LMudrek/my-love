@@ -1,0 +1,62 @@
+import { test, expect } from '@playwright/test';
+
+/** Código aleatório válido (8 caracteres do alfabeto sem 0/O/1/I). */
+function randomCode(): string {
+  const charset = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 8; i++) {
+    code += charset[Math.floor(Math.random() * charset.length)];
+  }
+  return code;
+}
+
+test('Código de convite inexistente', async ({ page }) => {
+  // Código aleatório por execução: à prova de re-runs no mesmo IP/janela.
+  const code = randomCode();
+  await page.goto('/');
+
+  await page.getByLabel('Quem é você aqui?').selectOption('julia');
+  await page.getByLabel('Código de convite').fill(code);
+  await page.getByRole('button', { name: 'Entrar com código' }).click();
+
+  await expect(page.getByRole('alert')).toHaveText(
+    'Não encontrei essa central. Confira o código e tente de novo.',
+  );
+  await expect(page.getByRole('button', { name: 'Criar nossa central' })).toBeVisible();
+
+  // Sem sessão salva.
+  const session = await page.evaluate(() =>
+    localStorage.getItem('central-do-casal-couple-v1'),
+  );
+  expect(session).toBeNull();
+});
+
+test('Código errado muitas vezes mostra rate limit 429', async ({ page }) => {
+  // 11 requests reais ao Worker: o timeout padrão de 30 s estourava
+  // com o botão ainda desabilitado (busy) no meio do loop.
+  test.setTimeout(90_000);
+  const code = randomCode();
+  await page.goto('/');
+
+  await page.getByLabel('Quem é você aqui?').selectOption('julia');
+  for (let attempt = 1; attempt <= 11; attempt++) {
+    await page.getByLabel('Código de convite').fill(code);
+    const joinButton = page.getByRole('button', { name: 'Entrar com código' });
+    await expect(joinButton).toBeEnabled();
+    const responded = page.waitForResponse(
+      (res) => res.url().includes('/api/couple/join'),
+      { timeout: 15_000 },
+    );
+    await joinButton.click();
+    await responded;
+    if (attempt < 11) {
+      await expect(page.getByRole('alert')).toHaveText(
+        'Não encontrei essa central. Confira o código e tente de novo.',
+      );
+    } else {
+      await expect(page.getByRole('alert')).toHaveText(
+        'Muitas tentativas — aguarde alguns minutos e tente de novo.',
+      );
+    }
+  }
+});
