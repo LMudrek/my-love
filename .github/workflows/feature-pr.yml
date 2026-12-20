@@ -115,7 +115,7 @@ jobs:
       - name: Como reproduzir a falha localmente
         if: failure()
         run: |
-                    echo '::error::E2E falhou. Os testes E2E só rodam no CI (não há Chromium nesta máquina). Para reproduzir, instale o Chromium com npx playwright install chromium e rode npm run test:e2e.'
+          echo '::error::E2E falhou. Os testes E2E só rodam no CI (não há Chromium nesta máquina). Para reproduzir, instale o Chromium com npx playwright install chromium e rode npm run test:e2e.'
           echo "Se falhou um cenário de central/sync, pode ser o Worker live fora do ar — confira GET /api/health antes de culpar o código."
 
       - name: Subir artefatos de falha (test-results, playwright-report)
