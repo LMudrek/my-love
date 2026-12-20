@@ -39,7 +39,7 @@ tipos (`tsconfig.app.json` + `npm run test:compile` + `worker/tsconfig.json`),
 
 | Arquivo | O quê |
 | ------- | ----- |
-| `playwright.config.ts` (raiz de `app/`) | `testDir ./test/e2e`, 1 worker (serial), headless, baseURL `http://127.0.0.1:4173`, `webServer` = `test/e2e/serve.mjs` (build de produção na porta 4173), trace/screenshot só em falha |
+| `playwright.config.ts` (raiz de `app/`) | `testDir ./test/e2e`, 1 worker (serial), headless, baseURL `http://localhost:4200` (origem liberada no CORS do Worker), `webServer` = `test/e2e/serve.mjs` (build de produção na porta 4200), trace/screenshot só em falha |
 | `check-browser.mjs` | Guard CI-only (AD-011) |
 | `serve.mjs` | Servidor estático embutido (Node puro), serve `dist/` |
 | `helpers/mocks.ts` | TVMaze mockada (fixture) e bloqueio (AD-005) |

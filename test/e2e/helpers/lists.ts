@@ -13,5 +13,8 @@ export function listGroup(page: Page, heading: string): Locator {
 export function cardIn(group: Locator, title: string): Locator {
   return group
     .locator('article.card')
-    .filter({ has: group.getByRole('heading', { name: title, exact: true }) });
+    // O locator interno precisa nascer da página: aninhado no grupo, o
+    // caminho inclui a <section> ancestral e nunca casa dentro do card
+    // (foi o que quebrou 26 testes no 1º run real do CI).
+    .filter({ has: group.page().getByRole('heading', { name: title, exact: true }) });
 }

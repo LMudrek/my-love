@@ -1,5 +1,5 @@
 // Servidor estático embutido para os testes E2E (AD-004).
-// Serve o build de produção (dist/central-do-casal/browser) na porta 4173,
+// Serve o build de produção (dist/central-do-casal/browser) na porta 4200 (origem localhost:4200, liberada no CORS do Worker),
 // mais perto do Cloudflare Pages do que `ng serve`. Node puro, sem nova
 // dependência. Se o build não existir, sai com mensagem clara em vez de
 // servir uma página vazia.
@@ -9,8 +9,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'dist', 'central-do-casal', 'browser');
-const HOST = '127.0.0.1';
-const PORT = 4173;
+const HOST = 'localhost';
+const PORT = 4200;
 
 const CONTENT_TYPES = {
   '.html': 'text/html; charset=utf-8',
