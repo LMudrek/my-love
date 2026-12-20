@@ -5,6 +5,9 @@ export default defineConfig({
   // Serial (AD-012): evita estourar o rate limit da TVMaze e disputar o
   // Worker live entre testes.
   workers: 1,
+  // A suíte fala com o Worker live: propagação entre contextos às
+  // vezes passa dos 5 s padrão (falhas flaky diferentes a cada run).
+  expect: { timeout: 15_000 },
   use: {
     headless: true,
     // localhost:4200 é a origem de dev já liberada na allowlist CORS do
