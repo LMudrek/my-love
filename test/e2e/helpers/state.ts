@@ -83,7 +83,12 @@ export async function seedState(
 ): Promise<void> {
   const stored = { titles: state.titles ?? [], roles: state.roles ?? [], deleted: [] };
   await page.addInitScript((s) => {
-    localStorage.setItem('central-do-casal-mvp1-v1', JSON.stringify(s));
+    // Só semeia se ainda não há estado: addInitScript roda em todo
+    // reload, e reaplicar o seed apagava o que o teste fez (ex.: as
+    // notas 1-5 sumiam depois do page.reload()).
+    if (localStorage.getItem('central-do-casal-mvp1-v1') === null) {
+      localStorage.setItem('central-do-casal-mvp1-v1', JSON.stringify(s));
+    }
   }, stored);
 }
 

@@ -45,5 +45,7 @@ test('Marcar num contexto aparece no outro depois do sync', async ({ browser }) 
   await syncNow(pageB);
   await syncNow(pageA);
 
-  await expect(cardIn(listGroup(pageA, 'Ver juntos'), 'Duna 2')).toBeVisible();
+  await expect(cardIn(listGroup(pageA, 'Ver juntos'), 'Duna 2')).toBeVisible({
+    timeout: 20_000,
+  });
 });

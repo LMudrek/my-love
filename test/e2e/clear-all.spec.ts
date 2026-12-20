@@ -28,11 +28,11 @@ test('Apagar tudo num aparelho não ressuscita no outro', async ({ browser }) =>
   await expect(pageA.getByText('Nada por aqui ainda.')).toBeVisible();
 
   await syncBoth(pageA, pageB);
-  await expect(pageB.getByText('Nada por aqui ainda.')).toBeVisible();
+  await expect(pageB.getByText('Nada por aqui ainda.')).toBeVisible({ timeout: 20_000 });
 
   // B sincroniza de novo: nada volta (os tombstones seguram).
   await syncNow(pageB);
-  await expect(pageB.getByText('Nada por aqui ainda.')).toBeVisible();
+  await expect(pageB.getByText('Nada por aqui ainda.')).toBeVisible({ timeout: 20_000 });
   await expect(listGroup(pageB, 'Só o Leo quer').locator('article.card')).toHaveCount(0);
 });
 

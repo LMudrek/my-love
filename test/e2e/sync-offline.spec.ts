@@ -30,7 +30,9 @@ test('Offline mostra rodapé honesto e volta a sincronizar', async ({ browser })
   await expect(pageB.locator('footer')).toContainText('sincronizado na nossa central');
 
   await syncNow(pageA);
-  await expect(cardIn(listGroup(pageA, 'Ver juntos'), 'Duna 2')).toBeVisible();
+  await expect(cardIn(listGroup(pageA, 'Ver juntos'), 'Duna 2')).toBeVisible({
+    timeout: 20_000,
+  });
   // Sem duplicata: o título aparece uma só vez depois do offline + volta.
   await expect(cardIn(listGroup(pageA, 'Ver juntos'), 'Duna 2')).toHaveCount(1);
 });

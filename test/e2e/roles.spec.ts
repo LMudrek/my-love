@@ -17,8 +17,8 @@ test('Criar rolê completo', async ({ page }) => {
   await expect(card).toBeVisible();
   // Custo via CurrencyPipe BRL com LOCALE_ID pt-BR: "R$ 120,00".
   await expect(card.getByText(/R\$\s120,00/)).toBeVisible();
-  await expect(card.getByText(/jantar · Centro/)).toBeVisible();
-  await expect(card.getByText(/2026-12-20/)).toBeVisible();
+  await expect(card.locator('p.meta')).toContainText('jantar · Centro');
+  await expect(card.locator('p.meta')).toContainText('2026-12-20');
 
   // Os campos limpam depois de adicionar.
   await expect(page.getByLabel('O que vamos fazer?')).toHaveValue('');

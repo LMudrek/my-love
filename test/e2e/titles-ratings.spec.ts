@@ -83,5 +83,5 @@ test('Limpar onde assistir propaga na volta (F1)', async ({ browser }) => {
   await syncBoth(pageA, pageB);
 
   // B vê o campo vazio — o valor antigo não volta.
-  await expect(cardB.getByLabel('Onde assistir')).toHaveValue('');
+  await expect(cardB.getByLabel('Onde assistir')).toHaveValue('', { timeout: 20_000 });
 });

@@ -15,7 +15,7 @@ test('Adicionar filme manual', async ({ page }) => {
   const group = listGroup(page, 'Ainda sem marcação');
   const card = cardIn(group, 'Duna 2');
   await expect(card).toBeVisible();
-  await expect(card.getByText(/Filme · 2024 · Adicionado manual/)).toBeVisible();
+  await expect(card.locator('p.meta')).toContainText('Filme · 2024 · Adicionado manual');
   await expect(card.getByLabel('Onde assistir')).toHaveValue('Netflix');
 
   // Os campos limpam depois de adicionar.

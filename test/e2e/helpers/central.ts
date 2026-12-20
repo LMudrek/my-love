@@ -53,9 +53,21 @@ export async function twoContexts(browser: Browser): Promise<{
   return { ctxA, ctxB, pageA, pageB };
 }
 
-/** Sincroniza um contexto e espera o rodapé honesto. */
+/** Sincroniza um contexto e espera o pull+push terminarem de verdade.
+ * O rodapé sozinho não prova nada: ele já diz "sincronizado" em idle,
+ * então a asserção antiga passava antes do sync acontecer e o outro
+ * contexto lia o estado velho (corrida do 1º/2º run do CI). */
 export async function syncNow(page: Page): Promise<void> {
+  const isSync = (method: string) => (res: { url(): string; request(): { method(): string } }) =>
+    res.url().includes('/api/sync') && res.request().method() === method;
+  const pulled = page.waitForResponse(isSync('GET'), { timeout: 15_000 });
+  // O PUT pode não sair (dedup quando nada mudou) — timeout curto e segue.
+  const pushed = page
+    .waitForResponse(isSync('PUT'), { timeout: 4_000 })
+    .catch(() => null);
   await page.getByRole('button', { name: 'Sincronizar agora' }).click();
+  await pulled;
+  await pushed;
   await expect(page.locator('footer')).toContainText('sincronizado na nossa central');
 }
 
