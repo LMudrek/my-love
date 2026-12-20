@@ -69,9 +69,11 @@ test('Rodapé não mente sobre o sync', async ({ browser }) => {
   await joinCentral(pageB, code, 'julia');
   await pageB.context().setOffline(true);
   await expect(pageB.locator('footer')).toContainText('sem conexão — guardando local');
-  await pageB.context().setOffline(false);
 
   // Erro do servidor (500 no /api/sync): o rodapé diz que deu erro.
+  // A rota entra ANTES de voltar online: o evento `online` dispara o
+  // pullThenPush sozinho, e instalar a rota depois corria com esse
+  // sync real (que terminava "sincronizado" por cima do clique).
   await pageB.route(
     '**/central-do-casal-api.leoonardomudrek.workers.dev/api/sync',
     (route) =>
@@ -81,6 +83,6 @@ test('Rodapé não mente sobre o sync', async ({ browser }) => {
         body: JSON.stringify({ error: 'falhou' }),
       }),
   );
-  await pageB.getByRole('button', { name: 'Sincronizar agora' }).click();
+  await pageB.context().setOffline(false);
   await expect(pageB.locator('footer')).toContainText('erro de sincronização — tentando de novo');
 });
