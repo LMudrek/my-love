@@ -32,13 +32,23 @@ test('Código de convite inexistente', async ({ page }) => {
 });
 
 test('Código errado muitas vezes mostra rate limit 429', async ({ page }) => {
+  // 11 requests reais ao Worker: o timeout padrão de 30 s estourava
+  // com o botão ainda desabilitado (busy) no meio do loop.
+  test.setTimeout(90_000);
   const code = randomCode();
   await page.goto('/');
 
   await page.getByLabel('Quem é você aqui?').selectOption('julia');
   for (let attempt = 1; attempt <= 11; attempt++) {
     await page.getByLabel('Código de convite').fill(code);
-    await page.getByRole('button', { name: 'Entrar com código' }).click();
+    const joinButton = page.getByRole('button', { name: 'Entrar com código' });
+    await expect(joinButton).toBeEnabled();
+    const responded = page.waitForResponse(
+      (res) => res.url().includes('/api/couple/join'),
+      { timeout: 15_000 },
+    );
+    await joinButton.click();
+    await responded;
     if (attempt < 11) {
       await expect(page.getByRole('alert')).toHaveText(
         'Não encontrei essa central. Confira o código e tente de novo.',
