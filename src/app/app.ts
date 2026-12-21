@@ -2,17 +2,26 @@ import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/cor
 import { ShellFacade } from '@presentation/shell/shell.facade';
 import { ConfirmDialogComponent } from '@presentation/shared/confirm-dialog/confirm-dialog.component';
 import { ConfirmDialogService } from '@presentation/shared/confirm-dialog/confirm-dialog.service';
+import { AgendaComponent } from '@presentation/agenda/agenda.component';
 import { CoupleComponent } from '@presentation/couple/couple.component';
 import { RolesComponent } from '@presentation/roles/roles.component';
 import { TitlesComponent } from '@presentation/titles/titles.component';
+import { WeddingComponent } from '@presentation/wedding/wedding.component';
 
-type Tab = 'titles' | 'roles';
+type Tab = 'titles' | 'roles' | 'agenda' | 'wedding';
 
 /** Central do Casal — MVP 1: Vamos fazer juntos. Sem conta, sem senha. */
 @Component({
   selector: 'app-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TitlesComponent, RolesComponent, CoupleComponent, ConfirmDialogComponent],
+  imports: [
+    TitlesComponent,
+    RolesComponent,
+    AgendaComponent,
+    WeddingComponent,
+    CoupleComponent,
+    ConfirmDialogComponent,
+  ],
   template: `
     <div class="awning" aria-hidden="true"></div>
     <header class="hero">
@@ -25,7 +34,7 @@ type Tab = 'titles' | 'roles';
       </p>
     </header>
 
-    <nav class="tabs" aria-label="Seções do MVP 1">
+    <nav class="tabs" aria-label="Seções da central">
       <button
         type="button"
         [class.active]="tab() === 'titles'"
@@ -42,14 +51,34 @@ type Tab = 'titles' | 'roles';
       >
         Rolês
       </button>
+      <button
+        type="button"
+        [class.active]="tab() === 'agenda'"
+        [attr.aria-current]="tab() === 'agenda' ? 'page' : null"
+        (click)="tab.set('agenda')"
+      >
+        Agenda
+      </button>
+      <button
+        type="button"
+        [class.active]="tab() === 'wedding'"
+        [attr.aria-current]="tab() === 'wedding' ? 'page' : null"
+        (click)="tab.set('wedding')"
+      >
+        Casamento
+      </button>
     </nav>
 
     <main>
       <app-couple />
       @if (tab() === 'titles') {
         <app-titles />
-      } @else {
+      } @else if (tab() === 'roles') {
         <app-roles />
+      } @else if (tab() === 'agenda') {
+        <app-agenda />
+      } @else {
+        <app-wedding />
       }
     </main>
 
@@ -115,13 +144,14 @@ type Tab = 'titles' | 'roles';
       }
       .tabs {
         display: flex;
+        flex-wrap: wrap;
         gap: 8px;
         justify-content: center;
         margin: 20px 0 8px;
         padding: 0 16px;
       }
       .tabs button {
-        flex: 1;
+        flex: 1 1 130px;
         max-width: 220px;
         min-height: 48px;
         border-radius: 999px;
@@ -188,7 +218,7 @@ export class App {
 
   protected async clear(): Promise<void> {
     const confirmed = await this.confirmDialog.confirm(
-      'Apagar todos os títulos e rolês salvos neste navegador?',
+      'Apagar tudo o que está salvo neste navegador (filmes, rolês, agenda e casamento)?',
     );
     if (confirmed) {
       this.shell.clearAll();

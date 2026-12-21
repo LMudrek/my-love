@@ -49,7 +49,7 @@ async function checkOnce(browser, attempt) {
       .getByRole('heading', { name: 'Vamos fazer juntos' })
       .waitFor({ state: 'visible', timeout: 15_000 })
       .catch(() => problems.push('heading "Vamos fazer juntos" não ficou visível'));
-    for (const name of ['Filmes e séries', 'Rolês']) {
+    for (const name of ['Filmes e séries', 'Rolês', 'Agenda', 'Casamento']) {
       const visible = await page
         .getByRole('button', { name })
         .isVisible()
@@ -94,11 +94,24 @@ async function checkOnce(browser, attempt) {
         );
     }
 
-    if (cspErrors.length) problems.push(`violações de CSP: ${cspErrors.join(' | ')}`);
-
     fs.mkdirSync(OUT_DIR, { recursive: true });
     await page.screenshot({ path: path.join(OUT_DIR, 'home.png') });
     console.log(`[sintético] tentativa ${attempt}: screenshot em ${OUT_DIR}/home.png`);
+    // Telas novas (F3): navega pelas abas (só leitura) e fotografa cada
+    // uma — layout quebrado numa aba nova também reprova o sintético.
+    for (const [tab, heading, file] of [
+      ['Agenda', 'Agenda', 'agenda.png'],
+      ['Casamento', 'Casamento', 'casamento.png'],
+    ]) {
+      await page.getByRole('button', { name: tab, exact: true }).click();
+      const visible = await page
+        .getByRole('heading', { name: heading, exact: true })
+        .isVisible()
+        .catch(() => false);
+      if (!visible) problems.push(`aba "${tab}": heading não visível após navegar`);
+      await page.screenshot({ path: path.join(OUT_DIR, file) });
+    }
+    if (cspErrors.length) problems.push(`violações de CSP nas abas: ${cspErrors.join(' | ')}`);
   } catch (err) {
     problems.push(`exceção: ${err.message}`);
   } finally {

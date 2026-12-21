@@ -104,7 +104,11 @@ describe('contrato do Worker live', () => {
     assert.equal(typeof joined.json.memberToken, 'string');
     const sync = await call('/api/sync', { token: joined.json.memberToken });
     assert.equal(sync.status, 200);
-    assert.deepEqual(sync.json, { titles: [], roles: [], deleted: [] });
+    // SyncStateV2 (F3): central nova nasce com todas as coleções vazias.
+    assert.deepEqual(sync.json, {
+      titles: [], roles: [], agenda: [], wedding: [], vendors: [], trips: [],
+      incomes: [], expenses: [], wishes: [], market: [], deleted: [],
+    });
   });
 
   it('join normaliza código em minúsculas (REQ-03)', async () => {
