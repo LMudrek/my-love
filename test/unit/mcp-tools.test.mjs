@@ -691,7 +691,7 @@ describe('endurecimento: token MCP escopado (REQ-HARD-12..18)', () => {
     ]) {
       const denied = await world.call(tool, args, leitura);
       assert.equal(denied.kind, 'scope_denied', tool);
-      assert.match(denied.message, /escopo|não está disponível/, tool);
+      assert.match(denied.message, /escopo|member-only/, tool);
     }
     assert.equal(world.writes.length, 0, 'escopo negado não escreve');
 
