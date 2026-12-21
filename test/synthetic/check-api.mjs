@@ -89,53 +89,51 @@ export async function runApiCheck({ baseUrl, fetchFn }) {
     }
 
     // Ciclo do token MCP (endurecimento): emitir → usar → revogar →
-    // 401, na mesma central descartável. Worker ainda sem a fase
-    // responde 404 na emissão: pula o ciclo (transição de deploy);
-    // qualquer outra falha é problema.
+    // 401, na mesma central descartável. (O skip de transição para
+    // Worker sem a fase saiu na fase Test as Code: o endurecimento
+    // está em produção desde os PRs #29–#30.)
     const issued = await call('/api/mcp-tokens', {
       method: 'POST',
       token: created.json.memberToken,
       body: { label: 'sintetico-mcp', scopes: ['leitura'], validityDays: 1 },
     });
-    if (issued.status !== 404) {
-      if (issued.status !== 201 || !/^mcp_/.test(issued.json.token ?? '')) {
-        problems.push(`emitir token MCP falhou: HTTP ${issued.status}`);
-      } else {
-        const mcpCall = (name, args) =>
-          call('/mcp', {
-            method: 'POST',
-            token: issued.json.token,
-            body: {
-              jsonrpc: '2.0',
-              id: 1,
-              method: 'tools/call',
-              params: { name, arguments: args },
-            },
-          });
-        const resumo = await mcpCall('central_resumo', {});
-        if (resumo.status !== 200 || resumo.json.result?.isError !== false) {
-          problems.push(`token MCP de leitura não leu: HTTP ${resumo.status}`);
-        }
-        const denied = await mcpCall('item_adicionar', {
-          collection: 'market',
-          campos: { title: 'Sintético', status: 'para-comprar' },
+    if (issued.status !== 201 || !/^mcp_/.test(issued.json.token ?? '')) {
+      problems.push(`emitir token MCP falhou: HTTP ${issued.status}`);
+    } else {
+      const mcpCall = (name, args) =>
+        call('/mcp', {
+          method: 'POST',
+          token: issued.json.token,
+          body: {
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'tools/call',
+            params: { name, arguments: args },
+          },
         });
-        if (denied.status !== 200 || denied.json.result?.isError !== true) {
-          problems.push('token MCP de leitura conseguiu escrever (escopo furado)');
-        }
-        const revoked = await call(`/api/mcp-tokens/${issued.json.id}`, {
-          method: 'DELETE',
-          token: created.json.memberToken,
-        });
-        if (revoked.status !== 204) {
-          problems.push(`revogar token MCP falhou: HTTP ${revoked.status}`);
-        }
-        const afterRevoke = await mcpCall('central_resumo', {});
-        if (afterRevoke.status !== 401) {
-          problems.push(
-            `token MCP revogado continuou valendo: HTTP ${afterRevoke.status}`,
-          );
-        }
+      const resumo = await mcpCall('central_resumo', {});
+      if (resumo.status !== 200 || resumo.json.result?.isError !== false) {
+        problems.push(`token MCP de leitura não leu: HTTP ${resumo.status}`);
+      }
+      const denied = await mcpCall('item_adicionar', {
+        collection: 'market',
+        campos: { title: 'Sintético', status: 'para-comprar' },
+      });
+      if (denied.status !== 200 || denied.json.result?.isError !== true) {
+        problems.push('token MCP de leitura conseguiu escrever (escopo furado)');
+      }
+      const revoked = await call(`/api/mcp-tokens/${issued.json.id}`, {
+        method: 'DELETE',
+        token: created.json.memberToken,
+      });
+      if (revoked.status !== 204) {
+        problems.push(`revogar token MCP falhou: HTTP ${revoked.status}`);
+      }
+      const afterRevoke = await mcpCall('central_resumo', {});
+      if (afterRevoke.status !== 401) {
+        problems.push(
+          `token MCP revogado continuou valendo: HTTP ${afterRevoke.status}`,
+        );
       }
     }
   } catch (err) {

@@ -1,8 +1,9 @@
 # CI — feature para PR — Central do Casal (evolução git-flow-releasing)
 #
 # Roda em push de feature/* e hotfix/* e em PR para a main: build +
-# tipos + suíte Node (npm test) no job `ci`, e os testes E2E
-# (Playwright) no job `e2e` separado. Depois do CI, abre o PR para a
+# tipos + suíte Node (npm test: unit + E2E MCP local + BDD + contrato
+# live) no job `ci`, e os testes E2E de UI (Playwright) no job `e2e`
+# separado. Depois do CI, abre o PR para a
 # main sozinho (job open-pr) se ainda não existir um aberto daquela branch.
 #
 # NENHUM deploy acontece a partir daqui: o front deploya pelo Pages e
@@ -75,9 +76,9 @@ jobs:
       - name: Como reproduzir a falha localmente
         if: failure()
         run: |
-          echo "::error::CI falhou. Reproduza localmente com: npm install && npm run lint && npm run build && npx tsc --noEmit -p tsconfig.app.json && npx tsc --noEmit -p tsconfig.tests.json && npx tsc --noEmit -p worker/tsconfig.json && npm test"
+          echo "::error::CI falhou. Reproduza localmente com: npm install && npm run lint && npm run build && npx tsc --noEmit -p tsconfig.app.json && npm run test:compile && npx tsc --noEmit -p worker/tsconfig.json && npm test"
           echo "O passo que falhou está acima, com o nome dele no log."
-          echo "Se falhou só o teste de contrato, pode ser o Worker live fora do ar — confira GET /api/health antes de culpar o código."
+          echo "Se falhou só o teste de contrato, pode ser o Worker live fora do ar — confira GET /api/health antes de culpar o código. E2E MCP (test:e2e:mcp) é local e determinístico: falha ali é o código do PR. Ver TESTING.md."
 
   e2e:
     # Job separado do `ci` (AD-014, evolução testes-funcionais-interface):

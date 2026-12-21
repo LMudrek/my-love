@@ -8,7 +8,7 @@ Sem conta, sem senha, sem pagamento: cada um se identifica pelo seletor
 central (código de convite de 8 caracteres).
 
 Linguagem do projeto em `CONTEXT.md`, decisões em `docs/adr/`,
-operação em `OBSERVABILITY.md`, release em `RELEASING.md`, experiência/content design em `UX.md` e a camada MCP para agentes em `MCP.md`.
+operação em `OBSERVABILITY.md`, release em `RELEASING.md`, experiência/content design em `UX.md`, a camada MCP para agentes em `MCP.md` e a estratégia de testes (test as code) em `TESTING.md`.
 
 ## O que tem
 
@@ -81,28 +81,40 @@ cresce conforme as fases tocam os arquivos.
 
 ## Testes
 
+Estratégia completa em `TESTING.md` (camadas, o que cada uma prova,
+onde roda, tempos, regras da casa). Resumo:
+
 ```bash
-npm run test:unit     # test/unit/   (node:test, sem navegador)
-npm run test:bdd      # test/bdd/    (runner BDD próprio, .feature em pt-BR)
-npm run test:contract # test/contract/ (fetch no Worker live, centrais descartáveis)
-npm run test:e2e      # Playwright — só no CI (Chromium não instala na VM)
-npm run test:synthetic # usuário sintético contra produção (só leitura)
+npm test               # unit + E2E MCP local + BDD + contrato live (gate de PR)
+npm run test:unit      # test/unit/   (node:test, sem navegador)
+npm run test:e2e:mcp   # test/e2e-mcp/ (agente MCP x Worker real local, sem rede)
+npm run test:bdd       # test/bdd/    (runner BDD próprio, .feature em pt-BR)
+npm run test:contract  # test/contract/ (fetch no Worker live, centrais descartáveis)
+npm run test:e2e       # Playwright UI — só no CI (Chromium não instala na VM)
+npm run test:synthetic # usuário sintético contra produção (site, só leitura)
+npm run test:synthetic:mcp # smoke MCP em produção (central descartável)
 ```
 
-- **Unit**: lógica pura (domínio, casos de uso, adaptadores) via TS
-  compilado, sem DOM nem rede.
+- **Unit**: lógica pura (domínio, casos de uso, adaptadores, MCP com
+  fakes) via TS compilado, sem DOM nem rede.
+- **E2E MCP**: ciclo de vida do agente (discover → criar → emitir
+  token → CRUD → confirmado → revogar → isolamento → interop sync)
+  com cliente tipado contra o Worker real local (D1 falso sobre
+  SQLite, migrações reais). Determinístico, sem quota, no gate.
 - **BDD**: Gherkin em pt-BR (`Funcionalidade`, `Cenário`,
-  `Dado`/`Quando`/`Então`) com passos em `test/bdd/steps/*.mjs`.
+  `Dado`/`Quando`/`Então`) com passos em `test/bdd/steps/*.mjs`,
+  incluindo o ciclo E2E do agente contra o Worker local.
 - **Contrato**: contra o Worker publicado
   (`https://central-do-casal-api.leoonardomudrek.workers.dev`,
   sobrescrevível com `WORKER_URL`), só endpoints públicos e centrais
   descartáveis — nunca a sessão real do casal.
-- **E2E**: Playwright no CI, com paridade de headers de produção
-  (CSP) e teste de layout. É confirmação final: o gate local completo
-  (lint + build + `tsc` + unit + BDD) roda antes do envio (ADR-011).
-- **Sintético**: abre a produção em Chromium real, navega e fotografa
-  as 10 abas (desktop + mobile), assertiva layout/CSP — pós-deploy e
-  agendado a cada 6 h, só leitura.
+- **E2E UI**: Playwright no CI, com paridade de headers de produção
+  (CSP), auditoria de layout com prints e teste de layout. É
+  confirmação final: o gate local completo (lint + build + `tsc` +
+  `npm test`) roda antes do envio (ADR-011).
+- **Sintético**: abre a produção em Chromium real (layout/CSP) e roda
+  o smoke MCP numa central descartável — pós-deploy e agendado a
+  cada 6 h (agendado também exercita API/sync).
 
 ## Fonte externa — como ligar o TMDB depois (T25)
 
@@ -147,16 +159,18 @@ antigo do GitHub Pages está aposentado.
 
 - **CI** (`.github/workflows/feature-pr.yml`): push de `feature/**` /
   `hotfix/**` e PR para a `main` — lint, build, `tsc`
-  (app/testes/E2E/Worker), unit + BDD + contrato (job `ci`) e E2E
-  Playwright (job `e2e`). O PR para a `main` abre sozinho se ainda não
-  existir. A `main` é protegida: PR obrigatório + checks verdes.
+  (app/testes/E2E/Worker), unit + E2E MCP local + BDD + contrato
+  (job `ci`) e E2E Playwright de UI (job `e2e`). O PR para a `main`
+  abre sozinho se ainda não existir. A `main` é protegida: PR
+  obrigatório + checks verdes.
 - **Deploy do Worker** (`.github/workflows/deploy.yml`): a cada push
   na `main`, migrações D1 + `wrangler deploy` + health check, com o
   secret `CLOUDFLARE_API_TOKEN` do repo.
 - **Sintético** (`.github/workflows/synthetic.yml`): pós-deploy e a
-  cada 6 h; falha é job vermelho com screenshot e passos de rollback
-  manual (não há rollback automático — o token de CI não tem escopo
-  Pages).
+  cada 6 h — site em Chromium + smoke MCP em central descartável
+  (agendado também API/sync); falha é job vermelho com screenshot e
+  passos de rollback manual (não há rollback automático — o token de
+  CI não tem escopo Pages).
 - Processo completo em `RELEASING.md`. Sem `package-lock.json` por
   decisão (ADR-011): o CI verde é o portão de dependências.
 

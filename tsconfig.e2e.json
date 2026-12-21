@@ -1,1 +1,1 @@
-{"compilerOptions":{"module":"commonjs","noEmit":true,"target":"ES2022","types":["node"]},"extends":"./tsconfig.json","include":["playwright.config.ts","test/e2e/**/*.ts"]}
+{"compilerOptions":{"allowImportingTsExtensions":true,"module":"ESNext","moduleResolution":"bundler","noEmit":true,"target":"ES2022","types":["node"]},"extends":"./tsconfig.json","include":["playwright.config.ts","test/e2e/**/*.ts","test/e2e-mcp/**/*.ts","test/support/mcp-client.ts","test/support/local-worker.ts"]}

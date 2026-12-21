@@ -23,6 +23,9 @@
 // (51º no total). O limite de joins não é afetado pelo probe.
 // Contra o Worker live ANTIGO (sem rate limit) os dois testes são pulados
 // pelo probe e se ativam sozinhos no próximo run do CI após o deploy.
+// Da VM de desenvolvimento o IP de saída rotaciona e o 429 por IP nunca
+// acumula contra produção (ver TESTING.md): aqui ele prova no CI e, com
+// contagem exata, contra o Worker local de test/support/local-worker.ts.
 // WORKER_URL pode ser sobrescrito por env.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
