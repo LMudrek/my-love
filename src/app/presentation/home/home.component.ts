@@ -196,6 +196,7 @@ export type HomeTab = 'titles' | 'roles' | 'agenda' | 'wedding' | 'trips' | 'wis
         gap: 12px;
       }
       .summary-card {
+        min-width: 0;
         display: grid;
         gap: 2px;
         text-align: left;
@@ -216,6 +217,7 @@ export type HomeTab = 'titles' | 'roles' | 'agenda' | 'wedding' | 'trips' | 'wis
         color: var(--navy);
       }
       .summary-value {
+        overflow-wrap: anywhere;
         font-family: 'Cormorant Garamond', serif;
         font-size: 34px;
         line-height: 1.1;

@@ -116,6 +116,18 @@ jobs:
       - name: Rodar os testes E2E
         run: npm run test:e2e
 
+      # Auditoria visual de layout: prints das 10 abas (desktop/mobile,
+      # dados estressantes) gerados por test/e2e/audit-layout.spec.ts.
+      # Sobe sempre — é a evidência visual, não só asserção geométrica.
+      - name: Subir prints da auditoria de layout
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: audit-screenshots
+          path: test-results/audit/
+          retention-days: 14
+          if-no-files-found: ignore
+
       # Diagnóstico: se qualquer passo acima falhar, este passo deixa no
       # log como reproduzir localmente (o E2E em si só roda no CI).
       - name: Como reproduzir a falha localmente
