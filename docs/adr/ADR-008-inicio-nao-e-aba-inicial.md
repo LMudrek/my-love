@@ -1,20 +1,26 @@
-# ADR-008 — Início é a primeira aba, mas não a tela de abertura
+# ADR-008 — Início é a primeira aba e a tela de abertura
 
-**Estado:** aceita em 21/12/2026 (F3 PR-C, PR #15).
+**Estado:** revista em 21/12/2026 por decisão do Leonardo ("devemos
+alterar pro default sempre ser no início"). Substitui a decisão
+original do PR #15 (F3 PR-C), que mantinha a abertura em Filmes e
+séries para preservar o comportamento da sessão real.
 
 ## Contexto
 O Início (dashboard) entrou como primeira aba na navegação, como no
-artefato. Mas a sessão real do casal já estava em uso abrindo em
-Filmes e séries; trocar a tela de abertura mudaria o comportamento de
-quem já usa o app todo dia, sem pedido.
+artefato, mas a abertura continuou em Filmes e séries para não mudar
+o comportamento de quem já usava o app. Depois da fase UX/CX
+(onboarding guiado, navegação agrupada), o Leonardo determinou que o
+default deve ser sempre o Início.
 
 ## Decisão
-Início é a primeira aba da navegação; a abertura do app continua em
-Filmes e séries. Se o casal quiser abrir no Início, é uma mudança de
-uma linha (`tab = signal<Tab>('home')` em `app.ts`) — decisão de
-produto deles, não da refatoração.
+A abertura do app é sempre o Início — em toda abertura e
+recarregamento, com ou sem sessão, com ou sem onboarding pendente
+(`tab = signal<Tab>('home')` em `app.ts`). O guia de primeiro acesso
+continua aparecendo para quem não conectou nem pulou, sem interromper
+quem já tem sessão. Nenhuma aba é lembrada entre aberturas.
 
 ## Consequências
-Comportamento preservado para a sessão real; o dashboard fica a um
-toque. Registrado para ninguém "corrigir" por engano achando que é
-bug.
+Quem abre o app cai no dashboard (saudação, resumos, próximos
+compromissos) e navega dali. Specs E2E de módulo navegam
+explicitamente para a sua aba (`helpers/navigation.ts`); o sintético
+pós-deploy assertiva a abertura no Início em desktop e mobile.

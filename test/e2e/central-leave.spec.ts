@@ -3,6 +3,7 @@ import { createCentral, joinCentral, syncNow, twoContexts } from './helpers/cent
 import { acceptNextDialog, dismissNextDialog } from './helpers/dialogs';
 import { cardIn, listGroup } from './helpers/lists';
 import { makeTitle, seedState } from './helpers/state';
+import { openTab } from './helpers/navigation';
 
 test('Entrar com dados locais pede confirmação e migra', async ({ browser }) => {
   const { pageA, pageB } = await twoContexts(browser);
@@ -13,6 +14,7 @@ test('Entrar com dados locais pede confirmação e migra', async ({ browser }) =
     titles: [makeTitle({ title: 'Duna 2', kind: 'filme', wantedBy: ['julia'] })],
   });
   await pageB.goto('/');
+  await openTab(pageB, 'Filmes e séries');
   await expect(cardIn(listGroup(pageB, 'Só a Júlia quer'), 'Duna 2')).toBeVisible();
 
   const dialogText = acceptNextDialog(pageB);
@@ -28,6 +30,7 @@ test('Entrar com dados locais pede confirmação e migra', async ({ browser }) =
 
   // A recebe o título local de B depois do sync.
   await syncNow(pageA);
+  await openTab(pageA, 'Filmes e séries');
   await expect(cardIn(listGroup(pageA, 'Só a Júlia quer'), 'Duna 2')).toBeVisible();
 });
 
@@ -41,6 +44,8 @@ test('Sair da central mantém os dados e para de sincronizar', async ({ browser 
 
   const code = await createCentral(pageA, 'leonardo');
   await joinCentral(pageB, code, 'julia');
+  await openTab(pageA, 'Filmes e séries');
+  await openTab(pageB, 'Filmes e séries');
   await expect(cardIn(listGroup(pageB, 'Só o Leo quer'), 'Duna 2')).toBeVisible();
 
   const dialogText = acceptNextDialog(pageB);
@@ -73,6 +78,7 @@ test('Recusar entrar com dados locais não entra', async ({ browser }) => {
     titles: [makeTitle({ title: 'Duna 2', kind: 'filme', wantedBy: ['julia'] })],
   });
   await pageB.goto('/');
+  await openTab(pageB, 'Filmes e séries');
 
   const dialogText = dismissNextDialog(pageB);
   await pageB.getByLabel('Júlia', { exact: true }).check();

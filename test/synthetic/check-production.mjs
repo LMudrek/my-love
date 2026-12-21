@@ -53,6 +53,19 @@ async function checkOnce(browser, attempt) {
       const visible = await page.locator('nav.tabs').getByText(label, { exact: true }).isVisible().catch(() => false);
       if (!visible) problems.push(`grupo de navegação "${label}" não visível`);
     }
+    // Abertura padrão é o Início (decisão de 21/12/2026): aba atual
+    // marcada e saudação do dashboard visível antes de qualquer clique.
+    const inicioAtual = await page
+      .getByRole('button', { name: 'Início', exact: true })
+      .getAttribute('aria-current')
+      .catch(() => null);
+    if (inicioAtual !== 'page')
+      problems.push(`abertura não é o Início (aria-current=${inicioAtual})`);
+    const saudacaoVisible = await page
+      .getByRole('heading', { name: 'Olá, Júlia & Leo', exact: true })
+      .isVisible()
+      .catch(() => false);
+    if (!saudacaoVisible) problems.push('saudação do Início não visível na abertura');
     const guideVisible = await page
       .getByRole('heading', { name: 'Um lugar só para vocês dois' })
       .isVisible()
@@ -153,15 +166,22 @@ async function checkOnce(browser, attempt) {
         .catch(() => false);
       if (!mobileGuide) problems.push('mobile: guia de primeiro acesso não visível');
       await mobile.screenshot({ path: path.join(OUT_DIR, 'onboarding-mobile.png'), fullPage: true });
-      await mobile.screenshot({ path: path.join(OUT_DIR, 'filmes-mobile.png') });
-      await mobile.getByRole('button', { name: 'Início', exact: true }).click();
+      // Mobile também abre no Início, sem clique.
+      const mobileInicioAtual = await mobile
+        .getByRole('button', { name: 'Início', exact: true })
+        .getAttribute('aria-current')
+        .catch(() => null);
+      if (mobileInicioAtual !== 'page')
+        problems.push(`mobile: abertura não é o Início (aria-current=${mobileInicioAtual})`);
       const inicioOk = await mobile
         .getByRole('heading', { name: 'Olá, Júlia & Leo', exact: true })
         .waitFor({ state: 'visible', timeout: 10_000 })
         .then(() => true)
         .catch(() => false);
-      if (!inicioOk) problems.push('mobile: aba "Início": heading não visível após navegar');
+      if (!inicioOk) problems.push('mobile: aba "Início": heading não visível na abertura');
       await mobile.screenshot({ path: path.join(OUT_DIR, 'inicio-mobile.png') });
+      await mobile.getByRole('button', { name: 'Filmes e séries', exact: true }).click();
+      await mobile.screenshot({ path: path.join(OUT_DIR, 'filmes-mobile.png') });
     } finally {
       await mobile.close().catch(() => {});
     }

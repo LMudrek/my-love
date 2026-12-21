@@ -4,6 +4,11 @@ import { createCentral } from './helpers/central';
 test('Primeiro acesso guia, permite pular e rever depois', async ({ page }) => {
   await page.goto('/');
 
+  // Guia aparece sobre a abertura padrão no Início.
+  await expect(page.getByRole('button', { name: 'Início', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
   await expect(page.getByRole('heading', { name: 'Um lugar só para vocês dois' })).toBeVisible();
   await expect(page.getByText('Digam quem está neste aparelho.')).toBeVisible();
   await expect(page.getByText('Criem a central ou entrem com um código.')).toBeVisible();
@@ -27,8 +32,13 @@ test('Criar central mostra convite e primeiro passo; sessão existente não é i
   const code = await createCentral(page, 'leonardo');
 
   await expect(page.getByRole('heading', { name: 'Central pronta' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Escolher um filme' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Criar um rolê' })).toBeVisible();
+  // Escopo na central: o Início também oferece a mesma primeira ação.
+  await expect(
+    page.locator('section.couple').getByRole('button', { name: 'Escolher um filme' }),
+  ).toBeVisible();
+  await expect(
+    page.locator('section.couple').getByRole('button', { name: 'Criar um rolê' }),
+  ).toBeVisible();
 
   await page.getByRole('button', { name: 'Copiar código de convite' }).click();
   await expect(page.getByText(`Código ${code} copiado.`)).toBeVisible();
@@ -36,6 +46,12 @@ test('Criar central mostra convite e primeiro passo; sessão existente não é i
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
+  // Com sessão existente, recarregar abre no Início sem interromper.
+  await expect(page.getByRole('button', { name: 'Início', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await expect(page.getByRole('heading', { name: 'Olá, Júlia & Leo' })).toBeVisible();
   await expect(page.locator('section.couple p.status').first()).toContainText(
     'Conectado à central como Leonardo',
   );
@@ -54,6 +70,10 @@ test('Navegação agrupa as dez seções e indica onde a pessoa está', async ({
   await expect(nav.getByText('Vida a dois', { exact: true })).toBeVisible();
   await expect(nav.getByText('Dinheiro', { exact: true })).toBeVisible();
   await expect(nav.getByRole('button')).toHaveCount(10);
+  await expect(nav.getByRole('button', { name: 'Início', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
 
   await nav.getByRole('button', { name: 'Gastos' }).click();
   await expect(nav.getByRole('button', { name: 'Gastos' })).toHaveAttribute(
@@ -65,7 +85,11 @@ test('Navegação agrupa as dez seções e indica onde a pessoa está', async ({
 
 test('Início vazio leva à primeira ação', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Início', exact: true }).click();
+  // Já abre no Início: a primeira ação está a um toque, sem navegar antes.
+  await expect(page.getByRole('button', { name: 'Início', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
   await expect(page.getByRole('heading', { name: 'Comecem por uma escolha simples' })).toBeVisible();
   await page.getByRole('button', { name: 'Adicionar compromisso' }).click();
   await expect(page.getByRole('button', { name: 'Agenda', exact: true })).toHaveAttribute(

@@ -4,6 +4,7 @@ import { test, expect } from '@playwright/test';
 import { createCentral, joinCentral, twoContexts } from './helpers/central';
 import { cardIn, listGroup } from './helpers/lists';
 import { makeRole, makeTitle, seedState } from './helpers/state';
+import { openTab } from './helpers/navigation';
 
 const FIXTURES = path.join(process.cwd(), 'test', 'e2e', 'fixtures');
 
@@ -45,8 +46,9 @@ test('Importar JSON válido', async ({ page }) => {
   await expect(page.locator('section.couple').getByRole('status')).toHaveText(
     'Importação concluída: 1 título(s) e 1 rolê(s) novo(s).',
   );
+  await openTab(page, 'Filmes e séries');
   await expect(cardIn(listGroup(page, 'Só o Leo quer'), 'Duna 2')).toBeVisible();
-  await page.getByRole('button', { name: 'Rolês' }).click();
+  await page.getByRole('button', { name: 'Rolês', exact: true }).click();
   await expect(cardIn(listGroup(page, 'Só a Júlia quer'), 'Jantar italiano')).toBeVisible();
 });
 
@@ -60,6 +62,7 @@ test('Importar JSON inválido', async ({ page }) => {
   await expect(page.getByRole('alert')).toHaveText(
     'Não consegui importar esse arquivo. Escolha o JSON exportado pelo app e tente de novo.',
   );
+  await openTab(page, 'Filmes e séries');
   await expect(cardIn(listGroup(page, 'Só o Leo quer'), 'Duna 2')).toBeVisible();
 });
 

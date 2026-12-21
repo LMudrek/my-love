@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import type { Locator } from '@playwright/test';
 import { contrastRatio, requiredRatio } from './helpers/contrast';
 import { makeRole, makeTitle, seedState } from './helpers/state';
+import { openTab } from './helpers/navigation';
 
 interface SampledStyle {
   fg: string;
@@ -103,6 +104,7 @@ test('Contraste mínimo do texto', async ({ page }) => {
     roles: [makeRole({ title: 'Jantar italiano', type: 'jantar', wantedBy: ['julia'] })],
   });
   await page.goto('/');
+  await openTab(page, 'Filmes e séries');
 
   // Habilita os botões .primary (desabilitados com os campos vazios).
   await page.getByText('Adicionar manual (filme ou série)').click();
@@ -128,7 +130,7 @@ test('Contraste mínimo do texto', async ({ page }) => {
   ];
   const results = await measure(titlesTab);
 
-  await page.getByRole('button', { name: 'Rolês' }).click();
+  await page.getByRole('button', { name: 'Rolês', exact: true }).click();
   await page.getByLabel('O que vamos fazer?').fill('X');
   const rolesTab: Sample[] = [
     { name: 'título de grupo (h3, rolês)', locator: page.locator('.list-group h3').first() },

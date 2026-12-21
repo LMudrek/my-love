@@ -1,9 +1,11 @@
 import { test, expect } from '@playwright/test';
 import { cardIn, listGroup } from './helpers/lists';
 import { makeTitle, seedState } from './helpers/state';
+import { openTab } from './helpers/navigation';
 
 test('Adicionar filme manual', async ({ page }) => {
   await page.goto('/');
+  await openTab(page, 'Filmes e séries');
 
   await page.getByText('Adicionar manual (filme ou série)').click();
   await page.getByLabel('Título').fill('Duna 2');
@@ -26,6 +28,7 @@ test('Adicionar filme manual', async ({ page }) => {
 test('Marcar pelos dois vai para Ver juntos', async ({ page }) => {
   await seedState(page, { titles: [makeTitle({ title: 'Duna 2', kind: 'filme' })] });
   await page.goto('/');
+  await openTab(page, 'Filmes e séries');
 
   await cardIn(listGroup(page, 'Ainda sem marcação'), 'Duna 2')
     .getByRole('button', { name: 'Leo quer ver' })
