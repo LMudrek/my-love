@@ -21,6 +21,7 @@ export class HomeFacade {
         wedding: this.store.wedding(),
         trips: this.store.trips(),
         wishes: this.store.wishes(),
+        market: this.store.market(),
       },
       this.today(),
     ),

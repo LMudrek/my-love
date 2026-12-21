@@ -49,7 +49,7 @@ async function checkOnce(browser, attempt) {
       .getByRole('heading', { name: 'Vamos fazer juntos' })
       .waitFor({ state: 'visible', timeout: 15_000 })
       .catch(() => problems.push('heading "Vamos fazer juntos" não ficou visível'));
-    for (const name of ['Início', 'Filmes e séries', 'Rolês', 'Agenda', 'Casamento']) {
+    for (const name of ['Início', 'Filmes e séries', 'Rolês', 'Agenda', 'Casamento', 'Viagens', 'Desejos', 'Mercado']) {
       const visible = await page
         .getByRole('button', { name })
         .isVisible()
@@ -103,6 +103,9 @@ async function checkOnce(browser, attempt) {
       ['Início', 'Olá, Júlia & Leo', 'inicio.png'],
       ['Agenda', 'Agenda', 'agenda.png'],
       ['Casamento', 'Casamento', 'casamento.png'],
+      ['Viagens', 'Viagens', 'viagens.png'],
+      ['Desejos', 'Desejos', 'desejos.png'],
+      ['Mercado', 'Mercado', 'mercado.png'],
     ]) {
       await page.getByRole('button', { name: tab, exact: true }).click();
       // Espera a aba renderizar: isVisible() imediato corre com o

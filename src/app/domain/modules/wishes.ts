@@ -62,3 +62,21 @@ export function createWishItem(id: string, data: NewWish, now: number): WishItem
 export function editWishItem(item: WishItem, data: NewWish, now: number): WishItem {
   return editModuleItem(item, normalizeWish(data), WISH_FIELDS, now);
 }
+
+export const WISH_STATUS_LABELS: Record<WishStatus, string> = {
+  quero: 'Quero',
+  adquirido: 'Adquirido',
+};
+
+export function nextWishStatus(status: WishStatus): WishStatus {
+  return status === 'quero' ? 'adquirido' : 'quero';
+}
+
+/** Quero antes de adquirido; dentro do estado, por título. */
+export function sortWishes(wishes: WishItem[]): WishItem[] {
+  return [...wishes].sort(
+    (a, b) =>
+      WISH_STATUSES.indexOf(a.status) - WISH_STATUSES.indexOf(b.status) ||
+      a.title.localeCompare(b.title, 'pt-BR'),
+  );
+}

@@ -34,9 +34,31 @@ import {
   removeVendor as removeVendorUseCase,
   setWeddingDate as setWeddingDateUseCase,
 } from '@application/modules/wedding-use-cases';
+import {
+  addTrip as addTripUseCase,
+  advanceTripStatus as advanceTripStatusUseCase,
+  editTrip as editTripUseCase,
+  removeTrip as removeTripUseCase,
+} from '@application/modules/trips-use-cases';
+import {
+  addWish as addWishUseCase,
+  advanceWishStatus as advanceWishStatusUseCase,
+  editWish as editWishUseCase,
+  removeWish as removeWishUseCase,
+} from '@application/modules/wishes-use-cases';
+import {
+  addMarketItem as addMarketItemUseCase,
+  advanceMarketStatus as advanceMarketStatusUseCase,
+  completePurchase as completePurchaseUseCase,
+  editMarket as editMarketUseCase,
+  removeMarketItem as removeMarketItemUseCase,
+} from '@application/modules/market-use-cases';
 import { loadExamples as loadExamplesUseCase } from '@application/seed/load-examples';
 import { AgendaItem, NewAgenda } from '@domain/modules/agenda';
 import { NewVendor, VendorItem } from '@domain/modules/wedding';
+import { NewTrip, TripItem } from '@domain/modules/trips';
+import { NewWish, WishItem } from '@domain/modules/wishes';
+import { MarketItem, NewMarket } from '@domain/modules/market';
 import { deriveRoleLists, deriveTitleLists } from '@domain/catalog/matching';
 import { PersonId } from '@domain/catalog/person';
 import { RoleItem, RoleStatus } from '@domain/catalog/role';
@@ -166,6 +188,51 @@ export class StoreService {
 
   removeVendor(id: string): void {
     removeVendorUseCase(this.deps, id);
+  }
+
+  // ---- Viagens (F4) ----
+  addTrip(data: NewTrip): TripItem {
+    return addTripUseCase(this.deps, data);
+  }
+  editTrip(id: string, data: NewTrip): void {
+    editTripUseCase(this.deps, id, data);
+  }
+  advanceTripStatus(id: string): void {
+    advanceTripStatusUseCase(this.deps, id);
+  }
+  removeTrip(id: string): void {
+    removeTripUseCase(this.deps, id);
+  }
+
+  // ---- Desejos (F4) ----
+  addWish(data: NewWish): WishItem {
+    return addWishUseCase(this.deps, data);
+  }
+  editWish(id: string, data: NewWish): void {
+    editWishUseCase(this.deps, id, data);
+  }
+  advanceWishStatus(id: string): void {
+    advanceWishStatusUseCase(this.deps, id);
+  }
+  removeWish(id: string): void {
+    removeWishUseCase(this.deps, id);
+  }
+
+  // ---- Mercado (F4) ----
+  addMarketItem(data: NewMarket): MarketItem {
+    return addMarketItemUseCase(this.deps, data);
+  }
+  editMarketItem(id: string, data: NewMarket): void {
+    editMarketUseCase(this.deps, id, data);
+  }
+  advanceMarketStatus(id: string): void {
+    advanceMarketStatusUseCase(this.deps, id);
+  }
+  removeMarketItem(id: string): void {
+    removeMarketItemUseCase(this.deps, id);
+  }
+  completePurchase(): number {
+    return completePurchaseUseCase(this.deps);
   }
 
   // ---- Sincronização / migração ----

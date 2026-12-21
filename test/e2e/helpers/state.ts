@@ -109,6 +109,50 @@ export function makeVendor(overrides: Record<string, unknown>): Record<string, u
   };
 }
 
+export function makeTrip(overrides: Record<string, unknown>): Record<string, unknown> {
+  const now = Date.now();
+  return {
+    id: nextId(),
+    destination: 'Destino',
+    country: '',
+    date: null,
+    budgetBRL: null,
+    status: 'desejada',
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+export function makeWish(overrides: Record<string, unknown>): Record<string, unknown> {
+  const now = Date.now();
+  return {
+    id: nextId(),
+    title: 'Desejo',
+    who: 'casal',
+    priceBRL: null,
+    link: '',
+    status: 'quero',
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+export function makeMarket(overrides: Record<string, unknown>): Record<string, unknown> {
+  const now = Date.now();
+  return {
+    id: nextId(),
+    title: 'Item',
+    quantity: '',
+    note: '',
+    status: 'para-comprar',
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
 /** Semeia o estado local no localStorage (chave do StoreService). */
 export async function seedState(
   page: Page,
@@ -120,6 +164,9 @@ export async function seedState(
     vendors?: Record<string, unknown>[];
     trips?: Record<string, unknown>[];
     wishes?: Record<string, unknown>[];
+    market?: Record<string, unknown>[];
+    incomes?: Record<string, unknown>[];
+    expenses?: Record<string, unknown>[];
   },
 ): Promise<void> {
   const stored = {
@@ -129,10 +176,10 @@ export async function seedState(
     wedding: state.wedding ?? [],
     vendors: state.vendors ?? [],
     trips: state.trips ?? [],
-    incomes: [],
-    expenses: [],
+    incomes: state.incomes ?? [],
+    expenses: state.expenses ?? [],
     wishes: state.wishes ?? [],
-    market: [],
+    market: state.market ?? [],
     deleted: [],
   };
   await page.addInitScript((s) => {
