@@ -133,13 +133,13 @@ import {
         margin: 8px 0 4px;
       }
       .intro {
-        color: #3d6d99;
+        color: var(--blue-ink);
         margin: 0 0 16px;
         font-style: italic;
       }
       .calendar {
-        background: #fffdf7;
-        border: 1px solid #c9c0a6;
+        background: var(--warm-white);
+        border: 1px solid var(--beige);
         border-radius: 6px;
         padding: 16px;
         margin-bottom: 16px;
@@ -159,9 +159,9 @@ import {
         min-width: 44px;
         min-height: 44px;
         border-radius: 999px;
-        border: 1.5px solid #a9852f;
+        border: 1.5px solid var(--gold-ink);
         background: transparent;
-        color: #a9852f;
+        color: var(--gold-ink);
         font-size: 22px;
         cursor: pointer;
       }
@@ -171,7 +171,7 @@ import {
         text-align: center;
       }
       th {
-        color: #3d6d99;
+        color: var(--blue-ink);
         font-size: 13px;
         text-transform: uppercase;
         letter-spacing: 0.12em;
@@ -180,24 +180,24 @@ import {
       td {
         padding: 9px 0;
         border-radius: 999px;
-        color: #1b3a5c;
+        color: var(--navy);
       }
       td.outside {
-        color: #c9c0a6;
+        color: var(--beige);
       }
       td.has-event {
         background: #f0e4c3;
         font-weight: 700;
       }
       td.today {
-        outline: 2px solid #a9852f;
+        outline: 2px solid var(--gold-ink);
         outline-offset: -2px;
       }
       .form {
         display: grid;
         gap: 12px;
-        background: #fffdf7;
-        border: 1px solid #c9c0a6;
+        background: var(--warm-white);
+        border: 1px solid var(--beige);
         border-radius: 6px;
         padding: 16px;
         margin-bottom: 8px;
@@ -210,7 +210,7 @@ import {
       label {
         display: block;
         font-size: 14px;
-        color: #3d6d99;
+        color: var(--blue-ink);
       }
       input,
       select {
@@ -220,10 +220,10 @@ import {
         padding: 12px;
         font-family: inherit;
         font-size: 16px;
-        border: 1px solid #c9c0a6;
+        border: 1px solid var(--beige);
         border-radius: 6px;
-        background: #fffdf7;
-        color: #1b3a5c;
+        background: var(--warm-white);
+        color: var(--navy);
       }
       .form-actions {
         display: flex;
@@ -235,17 +235,17 @@ import {
         min-height: 44px;
         padding: 10px 20px;
         border-radius: 999px;
-        border: 1.5px solid #a9852f;
+        border: 1.5px solid var(--gold-ink);
         background: transparent;
-        color: #a9852f;
+        color: var(--gold-ink);
         font-family: 'EB Garamond', serif;
         font-style: italic;
         font-size: 17px;
         cursor: pointer;
       }
       .primary:hover:not(:disabled) {
-        background: #a9852f;
-        color: #fffdf7;
+        background: var(--gold-ink);
+        color: var(--warm-white);
       }
       .primary:disabled {
         opacity: 0.5;
@@ -253,7 +253,7 @@ import {
       }
       .hint,
       .empty {
-        color: #3d6d99;
+        color: var(--blue-ink);
         font-style: italic;
       }
       .hint {
@@ -264,8 +264,8 @@ import {
         font-size: 20px;
         text-transform: uppercase;
         letter-spacing: 0.12em;
-        color: #a9852f;
-        border-bottom: 1px solid #c9c0a6;
+        color: var(--gold-ink);
+        border-bottom: 1px solid var(--beige);
         padding-bottom: 6px;
         margin-top: 24px;
       }
@@ -277,7 +277,7 @@ import {
       .link {
         background: none;
         border: none;
-        color: #a9852f;
+        color: var(--gold-ink);
         text-decoration: underline;
         cursor: pointer;
         font: inherit;

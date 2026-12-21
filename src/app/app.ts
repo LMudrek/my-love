@@ -1,10 +1,11 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { ShellFacade } from '@presentation/shell/shell.facade';
+import { GuideService } from '@presentation/onboarding/guide.service';
 import { ConfirmDialogComponent } from '@presentation/shared/confirm-dialog/confirm-dialog.component';
 import { ConfirmDialogService } from '@presentation/shared/confirm-dialog/confirm-dialog.service';
 import { AgendaComponent } from '@presentation/agenda/agenda.component';
 import { HomeComponent } from '@presentation/home/home.component';
-import { CoupleComponent } from '@presentation/couple/couple.component';
+import { CoupleComponent, FirstStepTab } from '@presentation/couple/couple.component';
 import { RolesComponent } from '@presentation/roles/roles.component';
 import { TitlesComponent } from '@presentation/titles/titles.component';
 import { WeddingComponent } from '@presentation/wedding/wedding.component';
@@ -14,9 +15,52 @@ import { MarketComponent } from '@presentation/market/market.component';
 import { IncomeComponent } from '@presentation/income/income.component';
 import { ExpensesComponent } from '@presentation/expenses/expenses.component';
 
-type Tab = 'home' | 'titles' | 'roles' | 'agenda' | 'wedding' | 'trips' | 'wishes' | 'market' | 'income' | 'expenses';
+type Tab =
+  | 'home'
+  | 'titles'
+  | 'roles'
+  | 'agenda'
+  | 'wedding'
+  | 'trips'
+  | 'wishes'
+  | 'market'
+  | 'income'
+  | 'expenses';
 
-/** Central do Casal — MVP 1: Vamos fazer juntos. Sem conta, sem senha. */
+interface TabGroup {
+  label: string;
+  tabs: { id: Tab; label: string }[];
+}
+
+const TAB_GROUPS: TabGroup[] = [
+  {
+    label: 'Juntos',
+    tabs: [
+      { id: 'home', label: 'Início' },
+      { id: 'titles', label: 'Filmes e séries' },
+      { id: 'roles', label: 'Rolês' },
+      { id: 'agenda', label: 'Agenda' },
+    ],
+  },
+  {
+    label: 'Vida a dois',
+    tabs: [
+      { id: 'wedding', label: 'Casamento' },
+      { id: 'trips', label: 'Viagens' },
+      { id: 'wishes', label: 'Desejos' },
+      { id: 'market', label: 'Mercado' },
+    ],
+  },
+  {
+    label: 'Dinheiro',
+    tabs: [
+      { id: 'income', label: 'Renda' },
+      { id: 'expenses', label: 'Gastos' },
+    ],
+  },
+];
+
+/** Central do Casal — caderno compartilhado de Leonardo e Júlia. */
 @Component({
   selector: 'app-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -35,104 +79,43 @@ type Tab = 'home' | 'titles' | 'roles' | 'agenda' | 'wedding' | 'trips' | 'wishe
     ConfirmDialogComponent,
   ],
   template: `
+    <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
     <div class="awning" aria-hidden="true"></div>
     <header class="hero">
       <p class="eyebrow">Central do Casal</p>
       <h1>Vamos fazer juntos</h1>
-      <p class="subtitle">de Leo e Júlia, aos poucos</p>
+      <p class="subtitle">O caderno de Leo e Júlia para a vida a dois</p>
       <p class="people">
         <span class="person leo">● Leonardo</span>
         <span class="person julia">● Júlia</span>
       </p>
+      <p class="connection" role="status">{{ shell.connectionText() }}</p>
     </header>
 
     <nav class="tabs" aria-label="Seções da central">
-      <button
-        type="button"
-        [class.active]="tab() === 'home'"
-        [attr.aria-current]="tab() === 'home' ? 'page' : null"
-        (click)="tab.set('home')"
-      >
-        Início
-      </button>
-      <button
-        type="button"
-        [class.active]="tab() === 'titles'"
-        [attr.aria-current]="tab() === 'titles' ? 'page' : null"
-        (click)="tab.set('titles')"
-      >
-        Filmes e séries
-      </button>
-      <button
-        type="button"
-        [class.active]="tab() === 'roles'"
-        [attr.aria-current]="tab() === 'roles' ? 'page' : null"
-        (click)="tab.set('roles')"
-      >
-        Rolês
-      </button>
-      <button
-        type="button"
-        [class.active]="tab() === 'agenda'"
-        [attr.aria-current]="tab() === 'agenda' ? 'page' : null"
-        (click)="tab.set('agenda')"
-      >
-        Agenda
-      </button>
-      <button
-        type="button"
-        [class.active]="tab() === 'wedding'"
-        [attr.aria-current]="tab() === 'wedding' ? 'page' : null"
-        (click)="tab.set('wedding')"
-      >
-        Casamento
-      </button>
-      <button
-        type="button"
-        [class.active]="tab() === 'trips'"
-        [attr.aria-current]="tab() === 'trips' ? 'page' : null"
-        (click)="tab.set('trips')"
-      >
-        Viagens
-      </button>
-      <button
-        type="button"
-        [class.active]="tab() === 'wishes'"
-        [attr.aria-current]="tab() === 'wishes' ? 'page' : null"
-        (click)="tab.set('wishes')"
-      >
-        Desejos
-      </button>
-      <button
-        type="button"
-        [class.active]="tab() === 'market'"
-        [attr.aria-current]="tab() === 'market' ? 'page' : null"
-        (click)="tab.set('market')"
-      >
-        Mercado
-      </button>
-      <button
-        type="button"
-        [class.active]="tab() === 'income'"
-        [attr.aria-current]="tab() === 'income' ? 'page' : null"
-        (click)="tab.set('income')"
-      >
-        Renda
-      </button>
-      <button
-        type="button"
-        [class.active]="tab() === 'expenses'"
-        [attr.aria-current]="tab() === 'expenses' ? 'page' : null"
-        (click)="tab.set('expenses')"
-      >
-        Gastos
-      </button>
+      @for (group of tabGroups; track group.label) {
+        <div class="tab-group" [attr.aria-label]="group.label">
+          <span class="tab-group-label">{{ group.label }}</span>
+          <div class="tab-buttons">
+            @for (item of group.tabs; track item.id) {
+              <button
+                type="button"
+                [class.active]="tab() === item.id"
+                [attr.aria-current]="tab() === item.id ? 'page' : null"
+                (click)="selectTab(item.id)"
+              >
+                {{ item.label }}
+              </button>
+            }
+          </div>
+        </div>
+      }
     </nav>
 
-    <main>
-      <app-couple />
+    <main id="conteudo" tabindex="-1">
+      <app-couple (firstStep)="selectTab($event)" />
       @if (tab() === 'home') {
-        <app-home (navigate)="tab.set($event)" />
+        <app-home (navigate)="selectTab($event)" />
       } @else if (tab() === 'titles') {
         <app-titles />
       } @else if (tab() === 'roles') {
@@ -155,127 +138,68 @@ type Tab = 'home' | 'titles' | 'roles' | 'agenda' | 'wedding' | 'trips' | 'wishe
     </main>
 
     <footer>
-      <p>
-        Feito com o tempo, juntos ·
-        {{ shell.footerText() }}
-      </p>
-      <button type="button" class="link" (click)="exportData()">Exportar meus dados</button>
-      <button type="button" class="link danger" (click)="clear()">Apagar tudo</button>
+      <p>Feito com o tempo, juntos · {{ shell.footerText() }}</p>
+      <div class="footer-actions">
+        <button type="button" class="link" (click)="reviewGuide()">Rever guia</button>
+        <button type="button" class="link" (click)="exportData()">Exportar meus dados</button>
+        <button type="button" class="link danger" (click)="clear()">Apagar tudo</button>
+      </div>
     </footer>
 
     <app-confirm-dialog />
   `,
-  styles: [
-    `
-      .awning {
-        height: 26px;
-        background: repeating-linear-gradient(
-          90deg,
-          #fffdf7 0 40px,
-          #1b3a5c 40px 80px
-        );
-        border-bottom: 1px solid #c9c0a6;
-      }
-      .hero {
-        text-align: center;
-        padding: 32px 16px 8px;
-      }
-      .eyebrow {
-        font-style: italic;
-        letter-spacing: 0.28em;
-        text-transform: uppercase;
-        font-size: 12px;
-        color: #3d6d99;
-        margin: 0 0 8px;
-      }
-      h1 {
-        font-family: 'Cormorant Garamond', serif;
-        font-weight: 500;
-        font-size: clamp(34px, 8vw, 58px);
-        line-height: 1.05;
-        margin: 0;
-      }
-      .subtitle {
-        font-style: italic;
-        color: #3d6d99;
-        font-size: 19px;
-        margin: 8px 0 12px;
-      }
-      .people {
-        display: flex;
-        justify-content: center;
-        gap: 16px;
-        margin: 0;
-        font-size: 16px;
-      }
-      .person.leo {
-        color: #1b3a5c;
-      }
-      .person.julia {
-        color: #a9852f;
-      }
-      .tabs {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-        justify-content: center;
-        margin: 20px 0 8px;
-        padding: 0 16px;
-      }
-      .tabs button {
-        flex: 1 1 130px;
-        max-width: 220px;
-        min-height: 48px;
-        border-radius: 999px;
-        border: 1.5px solid #a9852f;
-        background: transparent;
-        color: #a9852f;
-        font-family: 'EB Garamond', serif;
-        font-style: italic;
-        font-size: 18px;
-        cursor: pointer;
-      }
-      .tabs button.active {
-        background: #a9852f;
-        color: #fffdf7;
-      }
-      main {
-        max-width: 640px;
-        margin: 0 auto;
-        padding: 16px 16px 40px;
-      }
-      footer {
-        text-align: center;
-        padding: 0 16px 48px;
-        color: #3d6d99;
-        font-size: 14px;
-      }
-      footer p {
-        text-transform: uppercase;
-        letter-spacing: 0.12em;
-        font-size: 12px;
-        opacity: 0.7;
-      }
-      .link {
-        background: none;
-        border: none;
-        color: #a9852f;
-        text-decoration: underline;
-        cursor: pointer;
-        font: inherit;
-        min-height: 44px;
-        padding: 0 8px;
-      }
-      .link.danger {
-        color: #3d6d99;
-      }
-    `,
-  ],
+  styles: [`
+    .skip-link{position:absolute;left:16px;top:-64px;z-index:10;background:var(--navy);color:var(--warm-white);padding:12px 16px;border-radius:0 0 8px 8px;font-weight:700}
+    .skip-link:focus{top:0}
+    .awning{height:18px;background:repeating-linear-gradient(90deg,var(--warm-white) 0 40px,var(--navy) 40px 80px);border-bottom:1px solid var(--beige)}
+    .hero{text-align:center;padding:24px 16px 4px}
+    .eyebrow{letter-spacing:.16em;text-transform:uppercase;font-size:13px;font-weight:600;color:var(--blue-ink);margin:0 0 4px}
+    h1{font-size:clamp(36px,7vw,52px);line-height:1.05;margin:0}
+    .subtitle{color:var(--blue-ink);font-size:19px;margin:6px 0 10px}
+    .people{display:flex;justify-content:center;gap:16px;margin:0;font-size:16px;font-weight:600}
+    .person.leo{color:var(--navy)}.person.julia{color:var(--gold-ink)}
+    .connection{margin:8px 0 0;color:var(--blue-ink);font-size:15px}
+    .tabs{display:grid;grid-template-columns:2fr 2fr 1fr;gap:16px;max-width:980px;margin:20px auto 8px;padding:0 16px}
+    .tab-group{min-width:0}
+    .tab-group-label{display:block;margin:0 0 6px;color:var(--gold-ink);font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;text-align:center}
+    .tab-buttons{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+    .tab-group:last-child .tab-buttons{grid-template-columns:1fr}
+    .tabs button{min-height:48px;border-radius:999px;border:1.5px solid var(--beige-strong);background:var(--warm-white);color:var(--navy);font-size:17px;font-weight:600;cursor:pointer;padding:8px 10px}
+    .tabs button:hover{border-color:var(--gold-ink)}
+    .tabs button.active{background:var(--gold-ink);border-color:var(--gold-ink);color:var(--warm-white);box-shadow:inset 0 -3px 0 var(--gold)}
+    main{max-width:640px;margin:0 auto;padding:16px 16px 40px}
+    footer{text-align:center;padding:0 16px 48px;color:var(--blue-ink);font-size:15px}
+    footer p{margin:0 0 8px}
+    .footer-actions{display:flex;justify-content:center;flex-wrap:wrap;gap:4px}
+    .link{background:none;border:none;color:var(--gold-ink);text-decoration:underline;text-underline-offset:3px;cursor:pointer;font:inherit;font-weight:600;min-height:44px;padding:0 8px}
+    .link.danger{color:var(--danger)}
+    @media(max-width:720px){
+      .hero{padding-top:18px}
+      .tabs{display:flex;overflow-x:auto;scroll-snap-type:x proximity;padding:4px 16px 12px;margin-top:16px;scrollbar-width:thin}
+      .tab-group{flex:0 0 auto;scroll-snap-align:start}
+      .tab-group-label{text-align:left}
+      .tab-buttons{display:flex}
+      .tabs button{flex:0 0 auto;padding-inline:18px}
+      main{padding-inline:12px}
+    }
+  `],
 })
 export class App {
   protected readonly tab = signal<Tab>('titles');
+  protected readonly tabGroups = TAB_GROUPS;
   protected readonly shell = inject(ShellFacade);
+  private readonly guide = inject(GuideService);
   private readonly confirmDialog = inject(ConfirmDialogService);
+
+  protected selectTab(tab: Tab | FirstStepTab): void {
+    this.tab.set(tab);
+    document.querySelector('main')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  protected reviewGuide(): void {
+    this.guide.review();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
 
   protected exportData(): void {
     const data = this.shell.exportJson();
@@ -292,8 +216,6 @@ export class App {
     const confirmed = await this.confirmDialog.confirm(
       'Apagar tudo o que está salvo neste navegador (filmes, rolês, agenda, casamento, viagens, desejos, mercado, renda e gastos)?',
     );
-    if (confirmed) {
-      this.shell.clearAll();
-    }
+    if (confirmed) this.shell.clearAll();
   }
 }

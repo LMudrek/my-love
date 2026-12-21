@@ -17,9 +17,10 @@ test('Sessão expirada pede para entrar de novo', async ({ page }) => {
 
   // O primeiro sync dá 401: a UI avisa e volta a oferecer criar/entrar.
   await expect(page.getByRole('alert')).toHaveText(
-    'Sua sessão expirou — entre de novo com o código da central.',
+    'Este aparelho saiu da central. Entre de novo com o código para voltar a sincronizar; os dados locais continuam aqui.',
   );
   await expect(page.getByRole('button', { name: 'Criar nossa central' })).toBeVisible();
+  await page.getByRole('button', { name: 'Já tenho um código' }).click();
   await expect(page.getByRole('button', { name: 'Entrar com código' })).toBeVisible();
 
   // Os dados locais continuam no aparelho.

@@ -12,9 +12,10 @@ test('Botões de formulário desabilitados sem os campos', async ({ page }) => {
   await expect(page.getByText('Dê um título para adicionar à lista.')).toBeVisible();
 
   // Código com menos de 6 caracteres: botão desabilitado + motivo visível.
+  await page.getByRole('button', { name: 'Já tenho um código' }).click();
   await page.getByLabel('Código de convite').fill('AB');
   await expect(page.getByRole('button', { name: 'Entrar com código' })).toBeDisabled();
-  await expect(page.getByText(/O código tem 8 letras/)).toBeVisible();
+  await expect(page.getByText(/São 8 letras ou números/)).toBeVisible();
 
   // Rolê sem título: botão desabilitado + motivo visível (T19).
   await page.getByRole('button', { name: 'Rolês' }).click();

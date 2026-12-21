@@ -1,15 +1,33 @@
-/* Central do Casal — MVP 1. Paleta e tipos do mood board to-my-love. */
+/* Central do Casal — identidade editorial do mood board to-my-love.
+   O dourado decorativo original (#a9852f) fica para filetes e marcas;
+   texto e controles usam --gold-ink (#7c6118), que passa de 4,5:1 no
+   creme e no branco quente. Azul de apoio também escureceu para AA. */
 :root {
   --navy: #1b3a5c;
-  --blue: #3d6d99;
+  --blue: #315f86;
+  --blue-ink: #315f86;
   --cream: #f6f1e4;
   --warm-white: #fffdf7;
   --gold: #a9852f;
+  --gold-ink: #7c6118;
   --beige: #c9c0a6;
+  --beige-strong: #9a8f72;
+  --danger: #8c2f1b;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --radius: 8px;
 }
 
 * {
   box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
 }
 
 body {
@@ -23,20 +41,60 @@ body {
 
 h1,
 h2,
-h3 {
+h3,
+h4 {
   font-family: 'Cormorant Garamond', Georgia, serif;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--navy);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button,
+summary,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+input,
+select,
+textarea {
+  min-height: 48px;
 }
 
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,
-summary:focus-visible {
-  outline: 2px solid var(--navy);
-  outline-offset: 2px;
+summary:focus-visible,
+a:focus-visible {
+  outline: 3px solid var(--navy);
+  outline-offset: 3px;
+}
+
+::selection {
+  background: #e7d8ae;
+  color: var(--navy);
 }
 
 img {
   max-width: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

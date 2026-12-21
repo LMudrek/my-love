@@ -114,7 +114,7 @@ test('Contraste mínimo do texto', async ({ page }) => {
     { name: 'pessoa Leonardo no cabeçalho', locator: page.locator('.person.leo') },
     { name: 'aba inativa', locator: page.locator('.tabs button:not(.active)').first() },
     { name: 'aba ativa', locator: page.locator('.tabs button.active') },
-    { name: 'rodapé (texto 12 px, opacidade 0,7)', locator: page.locator('footer p') },
+    { name: 'rodapé', locator: page.locator('footer p') },
     { name: 'link Exportar meus dados', locator: page.locator('footer button.link').first() },
     { name: 'título de grupo (h3)', locator: page.locator('.list-group h3').first() },
     { name: 'texto de vazio', locator: page.locator('.empty').first() },
@@ -139,36 +139,8 @@ test('Contraste mínimo do texto', async ({ page }) => {
   results.push(...(await measure(rolesTab)));
 
   const failures = results.filter((r) => !r.pass);
-  // Falhas conhecidas e documentadas, por NOME da amostra (não por cor:
-  // casar qualquer fg/bg dourado engoliria um novo texto dourado com
-  // falha). O dourado #A9852F fica em ~3,06:1 sobre creme/branco — abaixo
-  // dos 4,5:1 do texto normal — e o texto do rodapé (12 px com opacidade
-  // 0,7) fica em ~2,8:1. A correção de cor é decisão do Leonardo, não do
-  // teste (T17).
-  const KNOWN_FAILURE_NAMES = new Set([
-    'pessoa Júlia no cabeçalho',
-    'aba inativa',
-    'aba ativa',
-    'link Exportar meus dados',
-    'título de grupo (h3)',
-    'título de grupo (h3, rolês)',
-    'botão Júlia quer ver',
-    'botão Júlia quer ir',
-    'rótulo Nota da Júlia',
-    'botão Adicionar à lista',
-    'botão Adicionar rolê',
-    'rodapé (texto 12 px, opacidade 0,7)',
-  ]);
-  const known = failures.filter((r) => KNOWN_FAILURE_NAMES.has(r.name));
-  const unexpected = failures.filter((r) => !known.includes(r));
-  expect(unexpected, 'falhas de contraste inesperadas').toEqual([]);
-  if (known.length > 0) {
-    test.fail(
-      true,
-      `contraste abaixo do mínimo, documentado como bug: ${known
-        .map((k) => `${k.name}: ${k.ratio.toFixed(2)}:1 (mín. ${k.required}:1)`)
-        .join('; ')}`,
-    );
-    expect(known, 'falhas de contraste conhecidas (dourado/rodapé)').toEqual([]);
-  }
+  expect(
+    failures.map((f) => `${f.name}: ${f.ratio.toFixed(2)}:1 (mín. ${f.required}:1)`),
+    'todas as amostras devem atingir WCAG AA',
+  ).toEqual([]);
 });

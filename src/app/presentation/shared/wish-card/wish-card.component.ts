@@ -27,16 +27,16 @@ import { WishItem, WISH_STATUS_LABELS } from '@domain/modules/wishes';
     </article>
   `,
   styles: [`
-      .card { background: #fffdf7; border: 1px solid #c9c0a6; border-radius: 6px; padding: 16px; }
+      .card { background: var(--warm-white); border: 1px solid var(--beige); border-radius: 6px; padding: 16px; }
       .card.done { opacity: 0.65; }
       .card.done h3 { text-decoration: line-through; }
       h3 { margin: 0 0 4px; font-size: 22px; }
-      .meta, .money { color: #3d6d99; margin: 0 0 8px; font-size: 15px; }
-      .money { color: #1b3a5c; }
+      .meta, .money { color: var(--blue-ink); margin: 0 0 8px; font-size: 15px; }
+      .money { color: var(--navy); }
       .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-      .status { min-height: 44px; padding: 8px 16px; border-radius: 999px; border: 1.5px solid #a9852f; background: transparent; color: #a9852f; font-family: 'EB Garamond', serif; font-style: italic; font-size: 16px; cursor: pointer; }
-      .link { background: none; border: none; color: #a9852f; cursor: pointer; min-height: 44px; padding: 0 8px; font: inherit; font-size: 15px; text-decoration: underline; }
- a { color: #a9852f; }`],
+      .status { min-height: 44px; padding: 8px 16px; border-radius: 999px; border: 1.5px solid var(--gold-ink); background: transparent; color: var(--gold-ink); font-family: 'EB Garamond', serif; font-style: italic; font-size: 16px; cursor: pointer; }
+      .link { background: none; border: none; color: var(--gold-ink); cursor: pointer; min-height: 44px; padding: 0 8px; font: inherit; font-size: 15px; text-decoration: underline; }
+ a { color: var(--gold-ink); }`],
 })
 export class WishCardComponent {
   readonly item = input.required<WishItem>();

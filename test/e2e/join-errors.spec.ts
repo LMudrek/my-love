@@ -18,13 +18,15 @@ test('Código de convite inexistente', async ({ page }) => {
   const code = randomCode();
   await page.goto('/');
 
-  await page.getByLabel('Quem é você aqui?').selectOption('julia');
+  await page.getByLabel('Júlia', { exact: true }).check();
+  await page.getByRole('button', { name: 'Já tenho um código' }).click();
   await page.getByLabel('Código de convite').fill(code);
   await page.getByRole('button', { name: 'Entrar com código' }).click();
 
   await expect(page.getByRole('alert')).toHaveText(
     'Não encontrei essa central. Confira o código e tente de novo.',
   );
+  await page.getByRole('button', { name: 'Criar uma central' }).click();
   await expect(page.getByRole('button', { name: 'Criar nossa central' })).toBeVisible();
 
   // Sem sessão salva.
@@ -41,8 +43,9 @@ test('Código errado muitas vezes mostra rate limit 429', async ({ page }) => {
   const code = randomCode();
   await page.goto('/');
 
-  await page.getByLabel('Quem é você aqui?').selectOption('julia');
+  await page.getByLabel('Júlia', { exact: true }).check();
   for (let attempt = 1; attempt <= 11; attempt++) {
+    await page.getByRole('button', { name: 'Já tenho um código' }).click();
     await page.getByLabel('Código de convite').fill(code);
     const joinButton = page.getByRole('button', { name: 'Entrar com código' });
     await expect(joinButton).toBeEnabled();

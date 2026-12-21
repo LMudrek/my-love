@@ -49,6 +49,15 @@ async function checkOnce(browser, attempt) {
       .getByRole('heading', { name: 'Vamos fazer juntos' })
       .waitFor({ state: 'visible', timeout: 15_000 })
       .catch(() => problems.push('heading "Vamos fazer juntos" não ficou visível'));
+    for (const label of ['Juntos', 'Vida a dois', 'Dinheiro']) {
+      const visible = await page.getByText(label, { exact: true }).isVisible().catch(() => false);
+      if (!visible) problems.push(`grupo de navegação "${label}" não visível`);
+    }
+    const guideVisible = await page
+      .getByRole('heading', { name: 'Um lugar só para vocês dois' })
+      .isVisible()
+      .catch(() => false);
+    if (!guideVisible) problems.push('guia de primeiro acesso não visível para usuário novo');
     for (const name of ['Início', 'Filmes e séries', 'Rolês', 'Agenda', 'Casamento', 'Viagens', 'Desejos', 'Mercado', 'Renda', 'Gastos']) {
       const visible = await page
         .getByRole('button', { name })
@@ -96,6 +105,7 @@ async function checkOnce(browser, attempt) {
 
     fs.mkdirSync(OUT_DIR, { recursive: true });
     await page.screenshot({ path: path.join(OUT_DIR, 'home.png') });
+    await page.screenshot({ path: path.join(OUT_DIR, 'onboarding.png'), fullPage: true });
     console.log(`[sintético] tentativa ${attempt}: screenshot em ${OUT_DIR}/home.png`);
     // Telas novas (F3): navega pelas abas (só leitura) e fotografa cada
     // uma — layout quebrado numa aba nova também reprova o sintético.
@@ -137,6 +147,12 @@ async function checkOnce(browser, attempt) {
         .getByRole('heading', { name: 'Vamos fazer juntos' })
         .waitFor({ state: 'visible', timeout: 15_000 })
         .catch(() => problems.push('mobile: heading "Vamos fazer juntos" não ficou visível'));
+      const mobileGuide = await mobile
+        .getByRole('heading', { name: 'Um lugar só para vocês dois' })
+        .isVisible()
+        .catch(() => false);
+      if (!mobileGuide) problems.push('mobile: guia de primeiro acesso não visível');
+      await mobile.screenshot({ path: path.join(OUT_DIR, 'onboarding-mobile.png'), fullPage: true });
       await mobile.screenshot({ path: path.join(OUT_DIR, 'filmes-mobile.png') });
       await mobile.getByRole('button', { name: 'Início', exact: true }).click();
       const inicioOk = await mobile

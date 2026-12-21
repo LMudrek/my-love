@@ -58,8 +58,8 @@ import { ConfirmDialogService } from './confirm-dialog.service';
         z-index: 50;
       }
       .dialog {
-        background: #fffdf7;
-        border: 1px solid #c9c0a6;
+        background: var(--warm-white);
+        border: 1px solid var(--beige);
         border-radius: 6px;
         padding: 24px;
         max-width: 420px;
@@ -69,7 +69,7 @@ import { ConfirmDialogService } from './confirm-dialog.service';
       .message {
         margin: 0 0 20px;
         font-size: 18px;
-        color: #1b3a5c;
+        color: var(--navy);
       }
       .actions {
         display: flex;
@@ -87,17 +87,17 @@ import { ConfirmDialogService } from './confirm-dialog.service';
         cursor: pointer;
       }
       .cancel {
-        border: 1.5px solid #1b3a5c;
+        border: 1.5px solid var(--navy);
         background: transparent;
-        color: #1b3a5c;
+        color: var(--navy);
       }
       .confirm {
-        border: 1.5px solid #a9852f;
-        background: #a9852f;
-        color: #fffdf7;
+        border: 1.5px solid var(--gold-ink);
+        background: var(--gold-ink);
+        color: var(--warm-white);
       }
       button:focus-visible {
-        outline: 2px solid #1b3a5c;
+        outline: 2px solid var(--navy);
         outline-offset: 2px;
       }
     `,

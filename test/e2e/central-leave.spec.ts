@@ -16,7 +16,8 @@ test('Entrar com dados locais pede confirmação e migra', async ({ browser }) =
   await expect(cardIn(listGroup(pageB, 'Só a Júlia quer'), 'Duna 2')).toBeVisible();
 
   const dialogText = acceptNextDialog(pageB);
-  await pageB.getByLabel('Quem é você aqui?').selectOption('julia');
+  await pageB.getByLabel('Júlia', { exact: true }).check();
+  await pageB.getByRole('button', { name: 'Já tenho um código' }).click();
   await pageB.getByLabel('Código de convite').fill(code);
   await pageB.getByRole('button', { name: 'Entrar com código' }).click();
   expect(await dialogText).toContain(
@@ -73,7 +74,8 @@ test('Recusar entrar com dados locais não entra', async ({ browser }) => {
   await pageB.goto('/');
 
   const dialogText = dismissNextDialog(pageB);
-  await pageB.getByLabel('Quem é você aqui?').selectOption('julia');
+  await pageB.getByLabel('Júlia', { exact: true }).check();
+  await pageB.getByRole('button', { name: 'Já tenho um código' }).click();
   await pageB.getByLabel('Código de convite').fill(code);
   await pageB.getByRole('button', { name: 'Entrar com código' }).click();
   expect(await dialogText).toContain('Você já tem títulos e rolês neste aparelho.');

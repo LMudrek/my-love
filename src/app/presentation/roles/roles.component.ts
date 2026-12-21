@@ -97,15 +97,15 @@ import { RoleCardComponent } from '@presentation/shared/role-card/role-card.comp
         margin: 8px 0 4px;
       }
       .intro {
-        color: #3d6d99;
+        color: var(--blue-ink);
         margin: 0 0 16px;
         font-style: italic;
       }
       .form {
         display: grid;
         gap: 12px;
-        background: #fffdf7;
-        border: 1px solid #c9c0a6;
+        background: var(--warm-white);
+        border: 1px solid var(--beige);
         border-radius: 6px;
         padding: 16px;
         margin-bottom: 8px;
@@ -118,7 +118,7 @@ import { RoleCardComponent } from '@presentation/shared/role-card/role-card.comp
       label {
         display: block;
         font-size: 14px;
-        color: #3d6d99;
+        color: var(--blue-ink);
       }
       input,
       select {
@@ -128,33 +128,33 @@ import { RoleCardComponent } from '@presentation/shared/role-card/role-card.comp
         padding: 12px;
         font-family: inherit;
         font-size: 16px;
-        border: 1px solid #c9c0a6;
+        border: 1px solid var(--beige);
         border-radius: 6px;
-        background: #fffdf7;
-        color: #1b3a5c;
+        background: var(--warm-white);
+        color: var(--navy);
       }
       .primary {
         min-height: 44px;
         padding: 10px 20px;
         border-radius: 999px;
-        border: 1.5px solid #a9852f;
+        border: 1.5px solid var(--gold-ink);
         background: transparent;
-        color: #a9852f;
+        color: var(--gold-ink);
         font-family: 'EB Garamond', serif;
         font-style: italic;
         font-size: 17px;
         cursor: pointer;
       }
       .primary:hover:not(:disabled) {
-        background: #a9852f;
-        color: #fffdf7;
+        background: var(--gold-ink);
+        color: var(--warm-white);
       }
       .primary:disabled {
         opacity: 0.5;
         cursor: default;
       }
       .hint {
-        color: #3d6d99;
+        color: var(--blue-ink);
         font-size: 14px;
         margin: 0;
         font-style: italic;
@@ -166,8 +166,8 @@ import { RoleCardComponent } from '@presentation/shared/role-card/role-card.comp
         font-size: 20px;
         text-transform: uppercase;
         letter-spacing: 0.12em;
-        color: #a9852f;
-        border-bottom: 1px solid #c9c0a6;
+        color: var(--gold-ink);
+        border-bottom: 1px solid var(--beige);
         padding-bottom: 6px;
       }
       .cards {
@@ -176,13 +176,13 @@ import { RoleCardComponent } from '@presentation/shared/role-card/role-card.comp
         margin-top: 12px;
       }
       .empty {
-        color: #3d6d99;
+        color: var(--blue-ink);
         font-style: italic;
       }
       .link {
         background: none;
         border: none;
-        color: #a9852f;
+        color: var(--gold-ink);
         text-decoration: underline;
         cursor: pointer;
         font: inherit;

@@ -52,7 +52,8 @@ test('Início vazio: zeros e estados vazios sem quebrar', async ({ page }) => {
   await page.getByRole('button', { name: 'Início', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Olá, Júlia & Leo' })).toBeVisible();
   await expect(page.getByText('Próximos compromissos')).toBeVisible();
-  await expect(page.getByText('Nada por aqui ainda.')).toBeVisible();
+  await expect(page.getByText('Nenhum compromisso próximo')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Adicionar compromisso' })).toBeVisible();
   const rolesCard = page.locator('.summary-grid').getByRole('button', { name: /Rolês/ });
   await expect(rolesCard).toContainText('0');
   await rolesCard.click();

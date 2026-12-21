@@ -162,7 +162,7 @@ import { TitleCardComponent } from '@presentation/shared/title-card/title-card.c
       .intro,
       .hint,
       .credit {
-        color: #3d6d99;
+        color: var(--blue-ink);
       }
       .intro {
         margin: 0 0 16px;
@@ -179,7 +179,7 @@ import { TitleCardComponent } from '@presentation/shared/title-card/title-card.c
       label {
         display: block;
         font-size: 14px;
-        color: #3d6d99;
+        color: var(--blue-ink);
       }
       input,
       select {
@@ -189,18 +189,18 @@ import { TitleCardComponent } from '@presentation/shared/title-card/title-card.c
         padding: 12px;
         font-family: inherit;
         font-size: 16px;
-        border: 1px solid #c9c0a6;
+        border: 1px solid var(--beige);
         border-radius: 6px;
-        background: #fffdf7;
-        color: #1b3a5c;
+        background: var(--warm-white);
+        color: var(--navy);
       }
       .primary {
         min-height: 44px;
         padding: 10px 20px;
         border-radius: 999px;
-        border: 1.5px solid #a9852f;
+        border: 1.5px solid var(--gold-ink);
         background: transparent;
-        color: #a9852f;
+        color: var(--gold-ink);
         font-family: 'EB Garamond', serif;
         font-style: italic;
         font-size: 17px;
@@ -208,8 +208,8 @@ import { TitleCardComponent } from '@presentation/shared/title-card/title-card.c
         white-space: nowrap;
       }
       .primary:hover:not(:disabled) {
-        background: #a9852f;
-        color: #fffdf7;
+        background: var(--gold-ink);
+        color: var(--warm-white);
       }
       .primary:disabled {
         opacity: 0.5;
@@ -221,12 +221,12 @@ import { TitleCardComponent } from '@presentation/shared/title-card/title-card.c
       }
       .state {
         padding: 12px;
-        border: 1px solid #c9c0a6;
+        border: 1px solid var(--beige);
         border-radius: 6px;
-        background: #fffdf7;
+        background: var(--warm-white);
       }
       .state.error {
-        border-color: #a9852f;
+        border-color: var(--gold-ink);
       }
       .results {
         list-style: none;
@@ -239,8 +239,8 @@ import { TitleCardComponent } from '@presentation/shared/title-card/title-card.c
         display: flex;
         gap: 12px;
         align-items: center;
-        background: #fffdf7;
-        border: 1px solid #c9c0a6;
+        background: var(--warm-white);
+        border: 1px solid var(--beige);
         border-radius: 6px;
         padding: 12px;
       }
@@ -255,7 +255,7 @@ import { TitleCardComponent } from '@presentation/shared/title-card/title-card.c
         min-width: 0;
       }
       .source {
-        color: #3d6d99;
+        color: var(--blue-ink);
         font-size: 14px;
       }
       .synopsis {
@@ -267,8 +267,8 @@ import { TitleCardComponent } from '@presentation/shared/title-card/title-card.c
         overflow: hidden;
       }
       .manual {
-        background: #fffdf7;
-        border: 1px solid #c9c0a6;
+        background: var(--warm-white);
+        border: 1px solid var(--beige);
         border-radius: 6px;
         padding: 12px 16px;
         margin-bottom: 24px;
@@ -292,8 +292,8 @@ import { TitleCardComponent } from '@presentation/shared/title-card/title-card.c
         font-size: 20px;
         text-transform: uppercase;
         letter-spacing: 0.12em;
-        color: #a9852f;
-        border-bottom: 1px solid #c9c0a6;
+        color: var(--gold-ink);
+        border-bottom: 1px solid var(--beige);
         padding-bottom: 6px;
       }
       .cards {
@@ -302,13 +302,13 @@ import { TitleCardComponent } from '@presentation/shared/title-card/title-card.c
         margin-top: 12px;
       }
       .empty {
-        color: #3d6d99;
+        color: var(--blue-ink);
         font-style: italic;
       }
       .link {
         background: none;
         border: none;
-        color: #a9852f;
+        color: var(--gold-ink);
         text-decoration: underline;
         cursor: pointer;
         font: inherit;

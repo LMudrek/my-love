@@ -17,7 +17,8 @@ test('Código em minúsculas normaliza e entra', async ({ browser }) => {
   await pageB.goto('/');
 
   const code = await createCentral(pageA, 'leonardo');
-  await pageB.getByLabel('Quem é você aqui?').selectOption('julia');
+  await pageB.getByLabel('Júlia', { exact: true }).check();
+  await pageB.getByRole('button', { name: 'Já tenho um código' }).click();
   await pageB.getByLabel('Código de convite').fill(code.toLowerCase());
   await pageB.getByRole('button', { name: 'Entrar com código' }).click();
   await expect(pageB.locator('section.couple p.status')).toContainText('Conectado à central');

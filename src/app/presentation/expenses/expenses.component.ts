@@ -89,18 +89,18 @@ import { isValidDate } from '@domain/modules/field';
   styles: [
     `
       h2 { font-size: 30px; margin: 8px 0 16px; }
-      .form { display: grid; gap: 12px; background: #fffdf7; border: 1px solid #c9c0a6; border-radius: 6px; padding: 16px; margin-bottom: 16px; }
+      .form { display: grid; gap: 12px; background: var(--warm-white); border: 1px solid var(--beige); border-radius: 6px; padding: 16px; margin-bottom: 16px; }
       .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-      label { display: block; font-size: 14px; color: #3d6d99; text-align: left; }
-      input, select { display: block; width: 100%; margin-top: 4px; padding: 12px; font-family: inherit; font-size: 16px; border: 1px solid #c9c0a6; border-radius: 6px; background: #fffdf7; color: #1b3a5c; }
+      label { display: block; font-size: 14px; color: var(--blue-ink); text-align: left; }
+      input, select { display: block; width: 100%; margin-top: 4px; padding: 12px; font-family: inherit; font-size: 16px; border: 1px solid var(--beige); border-radius: 6px; background: var(--warm-white); color: var(--navy); }
       .form-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-      .primary { min-height: 44px; padding: 10px 20px; border-radius: 999px; border: 1.5px solid #a9852f; background: transparent; color: #a9852f; font-family: 'EB Garamond', serif; font-style: italic; font-size: 17px; cursor: pointer; }
-      .primary:hover:not(:disabled) { background: #a9852f; color: #fffdf7; }
+      .primary { min-height: 44px; padding: 10px 20px; border-radius: 999px; border: 1.5px solid var(--gold-ink); background: transparent; color: var(--gold-ink); font-family: 'EB Garamond', serif; font-style: italic; font-size: 17px; cursor: pointer; }
+      .primary:hover:not(:disabled) { background: var(--gold-ink); color: var(--warm-white); }
       .primary:disabled { opacity: 0.5; cursor: default; }
-      .hint, .empty { color: #3d6d99; font-style: italic; }
+      .hint, .empty { color: var(--blue-ink); font-style: italic; }
       .hint { font-size: 14px; margin: 0; }
       .cards { display: grid; gap: 12px; margin-top: 12px; }
-      .link { background: none; border: none; color: #a9852f; text-decoration: underline; cursor: pointer; font: inherit; min-height: 44px; padding: 0 8px; }
+      .link { background: none; border: none; color: var(--gold-ink); text-decoration: underline; cursor: pointer; font: inherit; min-height: 44px; padding: 0 8px; }
       @media (max-width: 520px) { .row { grid-template-columns: 1fr; } }
     `,
   ],

@@ -165,15 +165,15 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
       }
       .countdown {
         text-align: center;
-        background: #fffdf7;
-        border: 1px solid #c9c0a6;
+        background: var(--warm-white);
+        border: 1px solid var(--beige);
         border-radius: 6px;
         padding: 24px 16px;
         margin-bottom: 8px;
       }
       .date {
         font-style: italic;
-        color: #3d6d99;
+        color: var(--blue-ink);
         margin: 0;
         text-transform: capitalize;
       }
@@ -182,7 +182,7 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
         font-size: clamp(40px, 10vw, 64px);
         line-height: 1.1;
         margin: 4px 0 16px;
-        color: #1b3a5c;
+        color: var(--navy);
       }
       .date-form {
         display: flex;
@@ -195,8 +195,8 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
         font-size: 20px;
         text-transform: uppercase;
         letter-spacing: 0.12em;
-        color: #a9852f;
-        border-bottom: 1px solid #c9c0a6;
+        color: var(--gold-ink);
+        border-bottom: 1px solid var(--beige);
         padding-bottom: 6px;
         margin-top: 28px;
       }
@@ -204,8 +204,8 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
         display: grid;
         grid-template-columns: repeat(3, 1fr);
         gap: 12px;
-        background: #fffdf7;
-        border: 1px solid #c9c0a6;
+        background: var(--warm-white);
+        border: 1px solid var(--beige);
         border-radius: 6px;
         padding: 16px;
         margin-bottom: 12px;
@@ -213,12 +213,12 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
       }
       .summary p {
         margin: 0;
-        color: #3d6d99;
+        color: var(--blue-ink);
         font-size: 15px;
       }
       .summary strong {
         display: block;
-        color: #1b3a5c;
+        color: var(--navy);
         font-size: 19px;
       }
       .deadlines {
@@ -231,7 +231,7 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
       .deadlines ul {
         margin: 0;
         padding-left: 20px;
-        color: #3d6d99;
+        color: var(--blue-ink);
       }
       .deadlines .overdue {
         color: #8c3b2e;
@@ -240,8 +240,8 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
       .form {
         display: grid;
         gap: 12px;
-        background: #fffdf7;
-        border: 1px solid #c9c0a6;
+        background: var(--warm-white);
+        border: 1px solid var(--beige);
         border-radius: 6px;
         padding: 16px;
         margin-bottom: 16px;
@@ -254,7 +254,7 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
       label {
         display: block;
         font-size: 14px;
-        color: #3d6d99;
+        color: var(--blue-ink);
         text-align: left;
       }
       input,
@@ -265,10 +265,10 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
         padding: 12px;
         font-family: inherit;
         font-size: 16px;
-        border: 1px solid #c9c0a6;
+        border: 1px solid var(--beige);
         border-radius: 6px;
-        background: #fffdf7;
-        color: #1b3a5c;
+        background: var(--warm-white);
+        color: var(--navy);
       }
       .form-actions {
         display: flex;
@@ -280,17 +280,17 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
         min-height: 44px;
         padding: 10px 20px;
         border-radius: 999px;
-        border: 1.5px solid #a9852f;
+        border: 1.5px solid var(--gold-ink);
         background: transparent;
-        color: #a9852f;
+        color: var(--gold-ink);
         font-family: 'EB Garamond', serif;
         font-style: italic;
         font-size: 17px;
         cursor: pointer;
       }
       .primary:hover:not(:disabled) {
-        background: #a9852f;
-        color: #fffdf7;
+        background: var(--gold-ink);
+        color: var(--warm-white);
       }
       .primary:disabled {
         opacity: 0.5;
@@ -298,7 +298,7 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
       }
       .hint,
       .empty {
-        color: #3d6d99;
+        color: var(--blue-ink);
         font-style: italic;
       }
       .hint {
@@ -313,7 +313,7 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
       .link {
         background: none;
         border: none;
-        color: #a9852f;
+        color: var(--gold-ink);
         text-decoration: underline;
         cursor: pointer;
         font: inherit;
