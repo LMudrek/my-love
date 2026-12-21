@@ -3,7 +3,8 @@
 // O export passa a incluir os tombstones (app.ts usa exportState).
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { emptySyncState, importIntoState } from '../../out-tsc/tests/cloud/sync-logic.js';
+import { emptySyncState } from '../../out-tsc/tests/domain/sync/merge.js';
+import { importIntoState } from '../../out-tsc/tests/domain/sync/tombstones.js';
 
 function title(id, partial = {}) {
   return {

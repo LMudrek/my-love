@@ -1,10 +1,10 @@
-// Port de src/app/core/logic.spec.ts (Jasmine) para o harness Node
+// Derivações de lista (domain/catalog/matching.ts) no harness Node
 // (node:test). Mesmos 4 casos, sem perder nenhum. Roda com `npm test`;
 // a lógica TS é compilada antes por `npm run test:compile` (tsconfig.tests.json).
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { deriveRoleLists, deriveTitleLists } from '../../out-tsc/tests/logic.js';
-import { toggleWanted } from '../../out-tsc/tests/models.js';
+import { deriveRoleLists, deriveTitleLists } from '../../out-tsc/tests/domain/catalog/matching.js';
+import { toggleWanted } from '../../out-tsc/tests/domain/catalog/person.js';
 
 function title(partial) {
   return {

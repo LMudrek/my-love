@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { catchError, map, Observable, of, throwError } from 'rxjs';
-import { TitleSearchResult } from '../models';
+import { TitleSearchResult } from '../../domain/catalog/title';
 import { TitleProvider } from './title-provider';
 
 /**

@@ -1,28 +1,26 @@
 import { effect, Injectable, inject, signal } from '@angular/core';
 import { environment } from '../../../environments/environment';
-import { HttpError, attemptJoin, normalizeInviteCode, SyncState } from '../cloud/sync-logic';
+import { PersonId } from '../../domain/catalog/person';
+import { normalizeInviteCode } from '../../domain/couple/invite-code';
+import { attemptJoin, HttpError, JoinSession } from '../../domain/sync/join-flow';
+import { SyncState } from '../../domain/sync/merge';
+import { SyncMode, SyncStatus } from '../../domain/sync/sync-decision';
+import { parseSession } from '../../domain/sync/validation';
 import { SyncEngine } from '../cloud/sync-engine';
-import { PersonId } from '../models';
 import { TelemetryService } from '../observability/telemetry.service';
 import { StoreService } from './store.service';
 
 const COUPLE_KEY = 'central-do-casal-couple-v1';
 const POLL_MS = 15_000;
 
-export type SyncMode = 'local' | 'cloud';
-export type SyncStatus = 'idle' | 'syncing' | 'offline' | 'error';
+export type { SyncMode, SyncStatus };
 
-interface CoupleSession {
-  coupleId: string;
-  memberToken: string;
-  person: PersonId;
-  code: string;
-}
+type CoupleSession = JoinSession;
 
 function loadSession(): CoupleSession | null {
   try {
-    const raw = localStorage.getItem(COUPLE_KEY);
-    return raw ? (JSON.parse(raw) as CoupleSession) : null;
+    // Validação de forma na borda (T9): sessão corrompida vira null.
+    return parseSession(localStorage.getItem(COUPLE_KEY));
   } catch {
     return null;
   }

@@ -2,7 +2,7 @@
 // O serviço passa a chamar shouldPush em vez de repetir a condição inline.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { shouldPush } from '../../out-tsc/tests/cloud/sync-logic.js';
+import { shouldPush } from '../../out-tsc/tests/domain/sync/sync-decision.js';
 
 const A = JSON.stringify({ titles: [{ id: 'a' }], roles: [], deleted: [] });
 const B = JSON.stringify({ titles: [{ id: 'a' }, { id: 'b' }], roles: [], deleted: [] });

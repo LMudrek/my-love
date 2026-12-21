@@ -1,36 +1,44 @@
 import { computed, effect, Injectable, signal } from '@angular/core';
-import { SyncState, clearAllState, importIntoState } from '../cloud/sync-logic';
-import { deriveRoleLists, deriveTitleLists } from '../logic';
+import { deriveRoleLists, deriveTitleLists } from '../../domain/catalog/matching';
+import { PersonId } from '../../domain/catalog/person';
 import {
-  newId,
-  PersonId,
   RoleItem,
   RoleStatus,
   RoleType,
+  setRoleStatus,
+  toggleRoleWanted,
+} from '../../domain/catalog/role';
+import {
+  rateTitle,
+  setTitleStatus,
+  setTitleWhereToWatch,
   TitleItem,
   TitleStatus,
-  toggleWanted,
-  toggleWantedAt,
-} from '../models';
+  toggleTitleWanted,
+} from '../../domain/catalog/title';
+import { SyncState } from '../../domain/sync/merge';
+import { clearAllState, importIntoState } from '../../domain/sync/tombstones';
+import { parseStoredState } from '../../domain/sync/validation';
 
 const STORAGE_KEY = 'central-do-casal-mvp1-v1';
 
-interface StoredState {
-  titles: TitleItem[];
-  roles: RoleItem[];
-  /** Tombstones de exclusão — sem eles, um item apagado ressuscita no merge. */
-  deleted: SyncState['deleted'];
-}
+type StoredState = SyncState;
 
 function load(): StoredState {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { titles: [], roles: [], deleted: [] };
-    const parsed = JSON.parse(raw) as StoredState;
-    return { titles: parsed.titles ?? [], roles: parsed.roles ?? [], deleted: parsed.deleted ?? [] };
+    // Validação de forma na borda (T9): corrompido vira vazio, item
+    // inválido é derrubado sozinho — nunca `JSON.parse(...) as T`.
+    return parseStoredState(localStorage.getItem(STORAGE_KEY));
   } catch {
     return { titles: [], roles: [], deleted: [] };
   }
+}
+
+/** Id local de item novo. A T11 move isto para o adaptador
+ * `infrastructure/system/crypto-id.generator.ts` (porta IdGenerator). */
+function newId(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
+  return `id-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
 /**
@@ -72,30 +80,25 @@ export class StoreService {
   }
 
   toggleTitleWanted(id: string, person: PersonId): void {
-    this.updateTitle(id, (t) => ({
-      ...t,
-      wantedBy: toggleWanted(t.wantedBy, person),
-      wantedAt: toggleWantedAt(t.wantedAt, person, Date.now()),
-    }));
+    this.updateTitle(id, (t) => toggleTitleWanted(t, person, Date.now()));
   }
 
   setTitleStatus(id: string, status: TitleStatus): void {
-    this.updateTitle(id, (t) => ({ ...t, status }));
+    this.updateTitle(id, (t) => setTitleStatus(t, status));
   }
 
   setTitleRating(id: string, person: PersonId, stars: number): void {
+    // A UI só oferece estrelas 1–5 em status `assistido`; o clamp
+    // preserva o comportamento anterior para qualquer outro chamador e
+    // o agregado (rateTitle) protege o invariante.
     const rating = Math.min(5, Math.max(1, Math.round(stars)));
-    this.updateTitle(id, (t) =>
-      person === 'leonardo' ? { ...t, ratingLeonardo: rating } : { ...t, ratingJulia: rating },
-    );
+    const current = this.state().titles.find((t) => t.id === id);
+    if (!current || current.status !== 'assistido') return;
+    this.updateTitle(id, (t) => rateTitle(t, person, rating));
   }
 
   setTitleWhereToWatch(id: string, whereToWatch: string): void {
-    // '' é um valor (o campo foi limpo) e precisa serializar e propagar
-    // no merge: `undefined` some no JSON e os dois merges (front e
-    // Worker) pulam `undefined` do lado mais novo, então o valor antigo
-    // sobrevivia (F1). A string vazia é definida e vence no merge.
-    this.updateTitle(id, (t) => ({ ...t, whereToWatch: whereToWatch.trim() }));
+    this.updateTitle(id, (t) => setTitleWhereToWatch(t, whereToWatch));
   }
 
   removeTitle(id: string): void {
@@ -135,15 +138,11 @@ export class StoreService {
   }
 
   toggleRoleWanted(id: string, person: PersonId): void {
-    this.updateRole(id, (r) => ({
-      ...r,
-      wantedBy: toggleWanted(r.wantedBy, person),
-      wantedAt: toggleWantedAt(r.wantedAt, person, Date.now()),
-    }));
+    this.updateRole(id, (r) => toggleRoleWanted(r, person, Date.now()));
   }
 
   setRoleStatus(id: string, status: RoleStatus): void {
-    this.updateRole(id, (r) => ({ ...r, status }));
+    this.updateRole(id, (r) => setRoleStatus(r, status));
   }
 
   removeRole(id: string): void {

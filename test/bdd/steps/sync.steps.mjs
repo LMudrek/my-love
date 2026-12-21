@@ -3,7 +3,8 @@
 // um FakeServer que mescla como o Worker. Tempo virtual (FakeTimer) para
 // o cenário de 30 s não demorar 30 s de verdade.
 import assert from 'node:assert/strict';
-import { classifyJoinFailure, isValidInviteCode } from '../../../out-tsc/tests/cloud/sync-logic.js';
+import { isValidInviteCode } from '../../../out-tsc/tests/domain/couple/invite-code.js';
+import { classifyJoinFailure } from '../../../out-tsc/tests/domain/sync/join-flow.js';
 import {
   FakeServer,
   FakeTimer,

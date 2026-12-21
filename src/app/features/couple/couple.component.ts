@@ -1,7 +1,10 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { classifyJoinFailure, hasLocalData, isJoinFailure, isValidInviteCode, normalizeInviteCode } from '../../core/cloud/sync-logic';
-import { PersonId } from '../../core/models';
+import { PersonId } from '../../domain/catalog/person';
+import { isValidInviteCode, normalizeInviteCode } from '../../domain/couple/invite-code';
+import { classifyJoinFailure, isJoinFailure } from '../../domain/sync/join-flow';
+import { hasLocalData } from '../../domain/sync/sync-decision';
+import { parseImport } from '../../domain/sync/validation';
 import { StoreService } from '../../core/services/store.service';
 import { SyncService } from '../../core/services/sync.service';
 
@@ -269,11 +272,9 @@ export class CoupleComponent {
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const data = JSON.parse(String(reader.result)) as {
-          titles?: [];
-          roles?: [];
-          deleted?: { id: string; kind: 'title' | 'role'; deletedAt: number }[];
-        };
+        // Validação de forma na borda (T9): forma, allowlist e limites
+        // (1 MB / teto de itens) antes de importar qualquer coisa.
+        const data = parseImport(String(reader.result));
         const added = this.store.importJson(data);
         this.imported.set(
           `Importado: ${added.titles} título(s) e ${added.roles} rolê(s) novo(s).`,

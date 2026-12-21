@@ -4,9 +4,10 @@
 // O `effect()` do aparelho simula o effect() do SyncService: dispara
 // notifyLocalChange() depois que o estado muda — inclusive quando a
 // mudança veio do próprio sync (é esse eco que alimentava o loop H1).
-import { clearAllState, mergeSyncStates } from '../../out-tsc/tests/cloud/sync-logic.js';
-import { SyncEngine } from '../../out-tsc/tests/cloud/sync-engine.js';
-import { HttpError } from '../../out-tsc/tests/cloud/sync-logic.js';
+import { mergeSyncStates } from '../../out-tsc/tests/domain/sync/merge.js';
+import { clearAllState } from '../../out-tsc/tests/domain/sync/tombstones.js';
+import { HttpError } from '../../out-tsc/tests/domain/sync/join-flow.js';
+import { SyncEngine } from '../../out-tsc/tests/core/cloud/sync-engine.js';
 
 export { HttpError };
 

@@ -1,5 +1,5 @@
 import { Component, inject, signal } from '@angular/core';
-import { syncFooterText } from './core/cloud/sync-logic';
+import { syncFooterText } from './domain/sync/sync-decision';
 import { StoreService } from './core/services/store.service';
 import { SyncService } from './core/services/sync.service';
 import { CoupleComponent } from './features/couple/couple.component';

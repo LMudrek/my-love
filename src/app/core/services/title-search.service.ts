@@ -1,7 +1,7 @@
 import { inject, Injectable } from '@angular/core';
 import { catchError, Observable, of, throwError } from 'rxjs';
 import { TelemetryService } from '../observability/telemetry.service';
-import { TitleSearchResult } from '../models';
+import { TitleSearchResult } from '../../domain/catalog/title';
 import { TitleProvider } from '../providers/title-provider';
 import { TvMazeProvider } from '../providers/tvmaze.provider';
 

@@ -1,6 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { TitleKind, TitleSearchResult } from '../../core/models';
+import { TitleKind, TitleSearchResult } from '../../domain/catalog/title';
 import { StoreService } from '../../core/services/store.service';
 import { TitleSearchService } from '../../core/services/title-search.service';
 import { TitleCardComponent } from '../../shared/title-card/title-card.component';

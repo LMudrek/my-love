@@ -1,6 +1,7 @@
 import { Component, inject, input } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { PEOPLE, TitleItem } from '../../core/models';
+import { PEOPLE } from '../../domain/catalog/person';
+import { TitleItem } from '../../domain/catalog/title';
 import { StoreService } from '../../core/services/store.service';
 import { StarRatingComponent } from '../star-rating/star-rating.component';
 
