@@ -181,3 +181,29 @@ describe('estimativa x realidade', () => {
     assert.equal(parsed.vendors[0].estimatedBRL, null);
   });
 });
+
+describe('alinhamento com o orçamento (painel e card)', () => {
+  it('deriva variância geral, % pago e alinhamento sem inventar', async () => {
+    const { estimateSummary, budgetAlignment, vendorAlignment, vendorPaidPercent } =
+      await import('../../out-tsc/tests/domain/modules/wedding.js');
+    const vendors = [
+      vendor('v1', { totalBRL: 16000, paidBRL: 4800, estimatedBRL: 13500 }),
+      vendor('v2', { totalBRL: 28000, paidBRL: 5600, estimatedBRL: 28000 }),
+      vendor('v3', { totalBRL: 3000, paidBRL: 3000 }),
+    ];
+    const summary = estimateSummary(vendors, 246655);
+    assert.equal(summary.estimatedClosedBRL, 41500);
+    assert.ok(Math.abs(summary.variancePercent - (2500 / 41500) * 100) < 0.001);
+    assert.ok(Math.abs(summary.paidPercent - (13400 / 47000) * 100) < 0.001);
+    assert.equal(budgetAlignment(summary), 'acima');
+    assert.equal(vendorAlignment(vendors[0]), 'acima');
+    assert.equal(vendorAlignment(vendors[1]), 'dentro');
+    assert.equal(vendorAlignment(vendors[2]), 'sem-estimativa');
+    assert.equal(vendorPaidPercent(vendors[0]), 30);
+    assert.equal(vendorPaidPercent(vendor('v9', { totalBRL: null })), null);
+    // Sem estimativa nenhuma: alinhamento honesto, nada inventado.
+    const semEstimativa = estimateSummary([vendors[2]], null);
+    assert.equal(semEstimativa.variancePercent, null);
+    assert.equal(budgetAlignment(semEstimativa), 'sem-estimativa');
+  });
+});

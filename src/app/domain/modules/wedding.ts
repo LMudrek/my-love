@@ -257,6 +257,12 @@ export interface EstimateSummary {
   closedPercent: number | null;
   /** Estimado que ainda não virou contrato (null sem os dois dados). */
   stillToCloseBRL: number | null;
+  /** Soma das estimativas só dos fornecedores fechados que têm uma. */
+  estimatedClosedBRL: number;
+  /** Fechado vs estimado dessas categorias, em % (null sem estimativa). */
+  variancePercent: number | null;
+  /** % do fechado já pago (null sem nada fechado). */
+  paidPercent: number | null;
 }
 
 /** Estimativa x realidade: o que imaginaram gastar, o que já fecharam
@@ -269,6 +275,16 @@ export function estimateSummary(
   const closedBRL = closed.reduce((sum, v) => sum + (v.totalBRL ?? 0), 0);
   const paidBRL = closed.reduce((sum, v) => sum + (v.paidBRL ?? 0), 0);
   const estimatedClosed = closed.filter((v) => v.estimatedBRL !== null && v.estimatedBRL !== undefined);
+  const estimatedClosedBRL = estimatedClosed.reduce(
+    (sum, v) => sum + (v.estimatedBRL ?? 0),
+    0,
+  );
+  // Variância compara só as categorias com estimativa: fechar acima do
+  // que imaginaram para elas é o sinal de alinhamento do orçamento.
+  const closedWithEstimateBRL = estimatedClosed.reduce(
+    (sum, v) => sum + (v.totalBRL ?? 0),
+    0,
+  );
   return {
     estimatedTotalBRL,
     closedBRL,
@@ -279,12 +295,14 @@ export function estimateSummary(
         : null,
     stillToCloseBRL:
       estimatedTotalBRL !== null && estimatedClosed.length > 0
-        ? Math.max(
-            0,
-            estimatedTotalBRL -
-              estimatedClosed.reduce((sum, v) => sum + (v.estimatedBRL ?? 0), 0),
-          )
+        ? Math.max(0, estimatedTotalBRL - estimatedClosedBRL)
         : null,
+    estimatedClosedBRL,
+    variancePercent:
+      estimatedClosedBRL > 0
+        ? ((closedWithEstimateBRL - estimatedClosedBRL) / estimatedClosedBRL) * 100
+        : null,
+    paidPercent: closedBRL > 0 ? (paidBRL / closedBRL) * 100 : null,
   };
 }
 
@@ -292,4 +310,28 @@ export function estimateSummary(
 export function vendorEstimateVariance(item: VendorItem): number | null {
   if (!item.estimatedBRL || item.totalBRL === null) return null;
   return ((item.totalBRL - item.estimatedBRL) / item.estimatedBRL) * 100;
+}
+
+/** % do valor fechado já pago, para a mini-barra do card (0–100). */
+export function vendorPaidPercent(item: VendorItem): number | null {
+  if (!item.totalBRL || item.totalBRL <= 0) return null;
+  const percent = ((item.paidBRL ?? 0) / item.totalBRL) * 100;
+  return Math.min(100, Math.max(0, percent));
+}
+
+export type BudgetAlignment = 'dentro' | 'acima' | 'sem-estimativa';
+
+/** Alinhamento de um fornecedor com a estimativa dele. Margem de 0,5%
+ * conta como dentro, para arredondamento não virar alerta. */
+export function vendorAlignment(item: VendorItem): BudgetAlignment {
+  const variance = vendorEstimateVariance(item);
+  if (variance === null) return 'sem-estimativa';
+  return variance > 0.5 ? 'acima' : 'dentro';
+}
+
+/** Alinhamento geral: mesma margem sobre a variância das categorias
+ * fechadas com estimativa. */
+export function budgetAlignment(summary: EstimateSummary): BudgetAlignment {
+  if (summary.variancePercent === null) return 'sem-estimativa';
+  return summary.variancePercent > 0.5 ? 'acima' : 'dentro';
 }
