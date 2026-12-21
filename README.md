@@ -28,6 +28,18 @@ npm start        # ng serve → http://localhost:4200
 npm run build    # build de produção em dist/central-do-casal/browser
 ```
 
+## Lint
+```bash
+npm run lint        # ESLint (Angular/TS/fronteiras) + Stylelint + workflows + segredos + Prettier (escopo controlado)
+npm run lint:fix    # correções automáticas seguras do ESLint + Prettier no escopo — revise o diff
+```
+Warnings de baseline conhecidos (não barram): OnPush nos 7 componentes
+(T18) e `confirm()` nativo ×3 (T19) — viram error nas fases que corrigem.
+Prettier como portão cobre por enquanto só os arquivos de lint
+(`eslint.config.mjs`, `stylelint.config.mjs`, `scripts/**`): o restante do
+repo (45 arquivos) entraria num PR gigante de reformatação; o escopo
+cresce conforme as fases tocam os arquivos.
+
 ## Testes
 ```bash
 npm test            # roda TUDO: unit + contrato + BDD (Node puro, um comando)

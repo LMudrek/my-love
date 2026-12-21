@@ -8,7 +8,6 @@ import {
   RoleStatus,
   RoleType,
   TitleItem,
-  TitleKind,
   TitleStatus,
   toggleWanted,
   toggleWantedAt,
