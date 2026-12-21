@@ -29,6 +29,7 @@ test('Agenda: calendário, criar, editar e apagar compromisso', async ({ page })
 
   // Editar reusa o formulário.
   await card.getByRole('button', { name: 'Editar' }).click();
+  await expect(page.getByLabel('Compromisso', { exact: true })).toHaveValue('Dentista');
   await page.getByLabel('Compromisso', { exact: true }).fill('Dentista (remarcado)');
   await page.getByRole('button', { name: 'Salvar compromisso' }).click();
   await expect(

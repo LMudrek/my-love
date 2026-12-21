@@ -11,6 +11,7 @@ A Central do Casal é o caderno compartilhado de Leonardo e Júlia: íntimo, exa
 - Botões usam verbo e objeto. Erros dizem o que conferir e como tentar de novo. Sucesso e sincronização aparecem em linguagem do casal, não só no rodapé.
 - O dourado é o tom original aprovado `#a9852f` e não muda de tom. Ele entra como preenchimento, borda e marca; texto pequeno sobre creme é marinho/azul e texto sobre dourado é marinho grande e negrito (3,37:1, AA para texto grande). Foco é visível, alvos têm pelo menos 44 px e movimento respeita `prefers-reduced-motion`.
 - Sem eyebrow sobre título, sem "próximo passo" narrando o formulário logo abaixo, sem faixa colorida na borda de card, gradiente genérico, card dentro de card sem função, emoji como ícone ou texto de preenchimento. Número só onde a ordem é real (os 3 passos do guia); ponto de cor só onde identifica a pessoa.
+- Resumo é gráfico antes de texto: anel/barras com número grande e rótulo curto; alinhamento com o orçamento usa ícone + cor + palavra, nunca só cor nem só porcentagem em frase. Configuração rara (data, estimativa) fica atrás da engrenagem. Card mostra título, valor e sinais; observação, contato e ações só ao expandir ("Mais detalhes", `aria-expanded`). Nenhum painel flutua sobre botões do conteúdo — expandir empurra o fluxo. Layout das 10 abas é testado no E2E (sem overflow, sem botões sobrepostos, alvos ≥44px, desktop e mobile).
 
 ## Fontes aplicadas
 

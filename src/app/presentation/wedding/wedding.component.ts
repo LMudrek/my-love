@@ -15,7 +15,13 @@ import { AgendaCardComponent } from '@presentation/shared/agenda-card/agenda-car
 import { ConfirmDialogService } from '@presentation/shared/confirm-dialog/confirm-dialog.service';
 import { VendorCardComponent } from '@presentation/shared/vendor-card/vendor-card.component';
 import { formatDateBR, formatDateLong } from '@domain/modules/agenda';
-import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from '@domain/modules/wedding';
+import {
+  budgetAlignment,
+  VendorItem,
+  VENDOR_STATUSES,
+  VENDOR_STATUS_LABELS,
+  VendorStatus,
+} from '@domain/modules/wedding';
 
 /**
  * Casamento (F3): contagem regressiva só em dias, data editável salva
@@ -38,6 +44,15 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
       }
 
       <div class="countdown">
+        <button
+          type="button"
+          class="gear"
+          aria-label="Configurar casamento"
+          [attr.aria-expanded]="settingsOpen()"
+          (click)="settingsOpen.set(!settingsOpen())"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5A3.5 3.5 0 1 0 12 15.5 3.5 3.5 0 0 0 12 8.5Z" fill="none" stroke="currentColor" stroke-width="1.8" /><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
+        </button>
         <p class="date">{{ dateLong() }}</p>
         @if (facade.daysRemaining() > 0) {
           <p class="days">{{ facade.daysRemaining() }} dias</p>
@@ -46,16 +61,27 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
         } @else {
           <p class="days">Casados!</p>
         }
-        <form class="date-form" (submit)="saveDate(); $event.preventDefault()">
-          <label>
-            Data do casamento
-            <input type="date" [(ngModel)]="dateInput" name="weddingDate" required />
-          </label>
-          <button type="submit" class="primary" [disabled]="!dateInput()">Salvar data</button>
-        </form>
+        @if (settingsOpen()) {
+          <div class="settings">
+            <form class="sform" (submit)="saveDate(); $event.preventDefault()">
+              <label>
+                Data do casamento
+                <input type="date" [(ngModel)]="dateInput" name="weddingDate" required />
+              </label>
+              <button type="submit" class="primary" [disabled]="!dateInput()">Salvar data</button>
+            </form>
+            <form class="sform" (submit)="saveEstimate(); $event.preventDefault()">
+              <label>
+                Estimativa de tudo (R$)
+                <input type="number" [(ngModel)]="estimateInput" name="estimateTotal" min="0" step="0.01" />
+              </label>
+              <button type="submit" class="primary" [disabled]="estimateInput() !== null && estimateInput()! < 0">Salvar estimativa</button>
+            </form>
+          </div>
+        }
       </div>
 
-      <h3 class="list-title">Compromissos do casamento</h3>
+      <h3 class="ltitle">Compromissos do casamento</h3>
       @if (facade.appointments().length === 0) {
         <app-empty-state title="Nenhum compromisso do casamento" description="Cadastre na Agenda com o tipo Casamento para ele aparecer aqui e no Início." />
       } @else {
@@ -66,75 +92,114 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
         </div>
       }
 
-      <h3 class="list-title">Fornecedores</h3>
+      <h3 class="ltitle">Fornecedores</h3>
       @if (facade.sortedVendors().length > 0) {
-        <div class="summary" aria-label="Resumo dos fornecedores fechados">
-          <p>Valor total <strong>{{ facade.summary().totalBRL | currency: 'BRL' }}</strong></p>
-          <p>Já pago <strong>{{ facade.summary().paidBRL | currency: 'BRL' }}</strong></p>
-          <p>Falta pagar <strong>{{ facade.summary().remainingBRL | currency: 'BRL' }}</strong></p>
-        </div>
-      }
-      @if (facade.sortedVendors().length > 0) {
-        <div class="estimate" aria-label="Estimativa e realidade">
-          <h4>Estimativa x realidade</h4>
-          @if (facade.estimate().estimatedTotalBRL !== null) {
-            <p class="estimate-line">
-              Vocês estimaram <strong>{{ facade.estimate().estimatedTotalBRL | currency: 'BRL' }}</strong>
-              para tudo. Já fecharam <strong>{{ facade.estimate().closedBRL | currency: 'BRL' }}</strong>
-              @if (facade.estimate().closedPercent !== null) {
-                ({{ facade.estimate().closedPercent | number: '1.0-0' }}% do estimado)
+        <div class="panel" aria-label="Resumo do orçamento do casamento">
+          <div class="ptop">
+            @if (facade.estimate().closedPercent !== null) {
+              <div
+                class="ring"
+                role="img"
+                [attr.aria-label]="
+                  'Já fecharam ' +
+                  (facade.estimate().closedPercent | number: '1.0-0') +
+                  '% do estimado de ' +
+                  (facade.estimate().estimatedTotalBRL | currency: 'BRL')
+                "
+              >
+                <svg viewBox="0 0 84 84" aria-hidden="true">
+                  <circle class="rtrack" cx="42" cy="42" r="34" />
+                  <circle
+                    class="rfill"
+                    cx="42"
+                    cy="42"
+                    r="34"
+                    [attr.stroke-dasharray]="ringCircumference"
+                    [attr.stroke-dashoffset]="ringOffset()"
+                  />
+                </svg>
+                <span class="rvalue">{{ facade.estimate().closedPercent | number: '1.0-0' }}%</span>
+              </div>
+            }
+            <div class="pnums">
+              <p class="big">{{ facade.summary().totalBRL | currency: 'BRL' }}</p>
+              <p class="blabel">
+                fechado
+                @if (facade.estimate().estimatedTotalBRL !== null) {
+                  de {{ facade.estimate().estimatedTotalBRL | currency: 'BRL' }} estimados
+                }
+              </p>
+              @switch (alignment()) {
+                @case ('dentro') {
+                  <span class="badge ok">
+                    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                    dentro do estimado
+                  </span>
+                }
+                @case ('acima') {
+                  <span class="badge above">
+                    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M4 6.5 8 2.5l4 4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                    +{{ facade.estimate().variancePercent | number: '1.0-0' }}% acima do estimado
+                  </span>
+                }
               }
-              e pagaram <strong>{{ facade.estimate().paidBRL | currency: 'BRL' }}</strong>.
-              @if (facade.estimate().stillToCloseBRL !== null) {
-                Ainda falta fechar cerca de
-                <strong>{{ facade.estimate().stillToCloseBRL | currency: 'BRL' }}</strong>
-                do que foi estimado.
-              }
-            </p>
-          } @else {
-            <p class="estimate-line">Guardem aqui quanto vocês estimaram para o casamento inteiro e comparem com o que já fecharam.</p>
-          }
-          <form class="estimate-form" (submit)="saveEstimate(); $event.preventDefault()">
-            <label>
-              Estimativa de tudo (R$)
-              <input type="number" [(ngModel)]="estimateInput" name="estimateTotal" min="0" step="0.01" />
-            </label>
-            <button type="submit" class="link" [disabled]="estimateInput() !== null && estimateInput()! < 0">Salvar estimativa</button>
-          </form>
-        </div>
-        <div class="paid-by-summary" aria-label="Quem já pagou">
-          <h4>Quem já pagou</h4>
-          @if (facade.paidBy().hasData) {
-            <div
-              class="paid-bar"
-              role="img"
-              [attr.aria-label]="
-                'Leonardo pagou ' +
-                (facade.paidBy().leonardoBRL | currency: 'BRL') +
-                ' e Júlia pagou ' +
-                (facade.paidBy().juliaBRL | currency: 'BRL')
-              "
-            >
-              <span class="paid-leonardo" [style.width.%]="leonardoShare()"></span>
-              <span class="paid-julia" [style.width.%]="juliaShare()"></span>
             </div>
-            <p class="paid-labels">
-              <span><span class="dot dot-leonardo" aria-hidden="true"></span>Leonardo <strong>{{ facade.paidBy().leonardoBRL | currency: 'BRL' }}</strong></span>
-              <span><span class="dot dot-julia" aria-hidden="true"></span>Júlia <strong>{{ facade.paidBy().juliaBRL | currency: 'BRL' }}</strong></span>
-            </p>
-          } @else {
-            <p class="paid-empty">Ainda não registraram quem pagou. Ao editar um fornecedor, preencham quanto saiu de cada um.</p>
-          }
+          </div>
+
+          <div
+            class="bar"
+            role="img"
+            [attr.aria-label]="
+              'Já pago ' +
+              (facade.summary().paidBRL | currency: 'BRL') +
+              ' de ' +
+              (facade.summary().totalBRL | currency: 'BRL') +
+              ' fechados'
+            "
+          >
+            <span class="bfill" [style.width.%]="paidBarPercent()"></span>
+          </div>
+          <div class="grid">
+            <p><span class="num">{{ facade.summary().paidBRL | currency: 'BRL' }}</span><span class="cap">já pago</span></p>
+            <p><span class="num">{{ facade.summary().remainingBRL | currency: 'BRL' }}</span><span class="cap">falta pagar</span></p>
+            @if (facade.estimate().stillToCloseBRL !== null) {
+              <p><span class="num">{{ facade.estimate().stillToCloseBRL | currency: 'BRL' }}</span><span class="cap">ainda falta fechar</span></p>
+            }
+          </div>
+
+          <div class="paid-by-summary" aria-label="Quem já pagou">
+            @if (facade.paidBy().hasData) {
+              <div
+                class="paid-bar"
+                role="img"
+                [attr.aria-label]="
+                  'Leonardo pagou ' +
+                  (facade.paidBy().leonardoBRL | currency: 'BRL') +
+                  ' e Júlia pagou ' +
+                  (facade.paidBy().juliaBRL | currency: 'BRL')
+                "
+              >
+                <span class="paid-leonardo" [style.width.%]="leonardoShare()"></span>
+                <span class="paid-julia" [style.width.%]="juliaShare()"></span>
+              </div>
+              <p class="plabels">
+                <span><span class="dot dl" aria-hidden="true"></span>Leonardo <strong>{{ facade.paidBy().leonardoBRL | currency: 'BRL' }}</strong></span>
+                <span><span class="dot dj" aria-hidden="true"></span>Júlia <strong>{{ facade.paidBy().juliaBRL | currency: 'BRL' }}</strong></span>
+              </p>
+            } @else {
+              <p class="pempty">Quem já pagou: ainda não registraram. Ao editar um fornecedor, preencham quanto saiu de cada um.</p>
+            }
+          </div>
         </div>
       }
       @if (facade.deadlines().length > 0) {
-        <div class="deadlines">
+        <div class="dlines">
           <h4>Prazos de pagamento</h4>
           <ul>
             @for (deadline of facade.deadlines(); track deadline.vendor.id) {
               <li [class.overdue]="deadline.overdue">
-                {{ deadline.vendor.name }} — {{ formatDate(deadline.dueDate) }} ·
-                falta {{ deadline.remainingBRL | currency: 'BRL' }}
+                {{ deadline.vendor.name }} · {{ formatDate(deadline.dueDate) }} ·
+                {{ deadline.remainingBRL | currency: 'BRL' }}
                 @if (deadline.overdue) {
                   (vencido)
                 }
@@ -144,6 +209,9 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
         </div>
       }
 
+      @if (!formOpen() && !editing()) {
+        <button type="button" class="primary" (click)="openForm()">Adicionar fornecedor</button>
+      } @else {
       <form class="form" (submit)="saveVendor(); $event.preventDefault()">
         <label>
           Fornecedor
@@ -201,21 +269,22 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
           Observação (opcional)
           <input type="text" [(ngModel)]="notes" name="notes" placeholder="Ex.: saldo na semana do evento" />
         </label>
-        <div class="form-actions">
+        <div class="factions">
           <button type="submit" class="primary" [disabled]="!canSaveVendor()">
             {{ editing() ? 'Salvar fornecedor' : 'Adicionar fornecedor' }}
           </button>
-          @if (editing()) {
-            <button type="button" class="link" (click)="cancelEdit()">Cancelar edição</button>
-          }
+          <button type="button" class="link" (click)="cancelEdit()">
+            {{ editing() ? 'Cancelar edição' : 'Cancelar' }}
+          </button>
         </div>
         @if (!canSaveVendor()) {
           <p class="hint">{{ vendorHint() }}</p>
         }
       </form>
+      }
 
       @if (facade.sortedVendors().length === 0) {
-        <app-empty-state title="Nenhum fornecedor cadastrado" description="Adicione quem já foi contratado ou quem vocês estão avaliando, com valor e prazo quando souberem." actionLabel="Preencher fornecedor" (action)="focusFirstField()" />
+        <app-empty-state title="Nenhum fornecedor cadastrado" description="Adicione quem já foi contratado ou quem vocês estão avaliando, com valor e prazo quando souberem." actionLabel="Preencher fornecedor" (action)="openForm()" />
       } @else {
         <div class="cards">
           @for (vendor of facade.sortedVendors(); track vendor.id) {
@@ -231,255 +300,7 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
       }
     </section>
   `,
-  styles: [
-    `
-      .feedback { border: 1px solid var(--beige); border-radius: 8px; background: var(--warm-white); color: var(--navy); padding: 12px 16px; margin: 0 0 16px; }
-
-      h2 {
-        font-size: 30px;
-        margin: 8px 0 16px;
-      }
-      .countdown {
-        text-align: center;
-        background: var(--warm-white);
-        border: 1px solid var(--beige);
-        border-radius: 6px;
-        padding: 24px 16px;
-        margin-bottom: 8px;
-      }
-      .date {
-        font-style: italic;
-        color: var(--blue-ink);
-        margin: 0;
-        text-transform: capitalize;
-      }
-      .days {
-        font-family: 'Cormorant Garamond', serif;
-        font-size: clamp(40px, 10vw, 64px);
-        line-height: 1.1;
-        margin: 4px 0 16px;
-        color: var(--navy);
-      }
-      .date-form {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 12px;
-        justify-content: center;
-        align-items: end;
-      }
-      .list-title {
-        font-size: 20px;
-        text-transform: uppercase;
-        letter-spacing: 0.12em;
-        color: var(--navy);
-        border-bottom: 1px solid var(--beige);
-        padding-bottom: 6px;
-        margin-top: 28px;
-      }
-      .summary {
-        display: grid;
-        grid-template-columns: repeat(3, 1fr);
-        gap: 12px;
-        background: var(--warm-white);
-        border: 1px solid var(--beige);
-        border-radius: 6px;
-        padding: 16px;
-        margin-bottom: 12px;
-        text-align: center;
-      }
-      .summary p {
-        margin: 0;
-        color: var(--blue-ink);
-        font-size: 15px;
-      }
-      .summary strong {
-        display: block;
-        color: var(--navy);
-        font-size: 19px;
-      }
-      .estimate {
-        margin-bottom: 16px;
-      }
-      .estimate h4 {
-        margin: 0 0 8px;
-        font-size: 18px;
-      }
-      .estimate-line {
-        margin: 0 0 8px;
-        color: var(--blue-ink);
-        font-size: 16px;
-        line-height: 1.5;
-      }
-      .estimate-line strong {
-        color: var(--navy);
-      }
-      .estimate-form {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-        align-items: end;
-      }
-      .estimate-form label {
-        flex: 1 1 200px;
-      }
-      .paid-by-summary {
-        margin-bottom: 16px;
-      }
-      .paid-by-summary h4 {
-        margin: 0 0 8px;
-        font-size: 18px;
-      }
-      .paid-bar {
-        display: flex;
-        height: 14px;
-        border-radius: 999px;
-        overflow: hidden;
-        border: 1px solid var(--beige);
-      }
-      .paid-leonardo {
-        background: var(--navy);
-      }
-      .paid-julia {
-        background: var(--gold);
-      }
-      .paid-labels {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px 24px;
-        margin: 8px 0 0;
-        color: var(--blue-ink);
-        font-size: 15px;
-      }
-      .paid-labels strong {
-        color: var(--navy);
-      }
-      .paid-empty {
-        margin: 0;
-        color: var(--blue-ink);
-        font-style: italic;
-        font-size: 15px;
-      }
-      .dot {
-        display: inline-block;
-        width: 10px;
-        height: 10px;
-        border-radius: 50%;
-        margin-right: 6px;
-      }
-      .dot-leonardo {
-        background: var(--navy);
-      }
-      .dot-julia {
-        background: var(--gold);
-      }
-      .deadlines {
-        margin-bottom: 16px;
-      }
-      .deadlines h4 {
-        margin: 0 0 8px;
-        font-size: 18px;
-      }
-      .deadlines ul {
-        margin: 0;
-        padding-left: 20px;
-        color: var(--blue-ink);
-      }
-      .deadlines .overdue {
-        color: #8c3b2e;
-        font-weight: 600;
-      }
-      .form {
-        display: grid;
-        gap: 12px;
-        background: var(--warm-white);
-        border: 1px solid var(--beige);
-        border-radius: 6px;
-        padding: 16px;
-        margin-bottom: 16px;
-      }
-      .row {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 12px;
-      }
-      label {
-        display: block;
-        font-size: 14px;
-        color: var(--blue-ink);
-        text-align: left;
-      }
-      input,
-      select {
-        display: block;
-        width: 100%;
-        margin-top: 4px;
-        padding: 12px;
-        font-family: inherit;
-        font-size: 16px;
-        border: 1px solid var(--beige);
-        border-radius: 6px;
-        background: var(--warm-white);
-        color: var(--navy);
-      }
-      .form-actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-        align-items: center;
-      }
-      .primary {
-        min-height: 44px;
-        padding: 10px 20px;
-        border-radius: 999px;
-        border: 1.5px solid var(--gold);
-        background: var(--gold);
-        color: var(--navy);
-        font-family: 'EB Garamond', serif;
-        font-style: italic;
-        font-size: 19px;
-        font-weight: 700;
-        cursor: pointer;
-      }
-      .primary:hover:not(:disabled) {
-        background: var(--gold);
-        color: var(--navy);
-      }
-      .primary:disabled {
-        opacity: 0.5;
-        cursor: default;
-      }
-      .hint,
-      .empty {
-        color: var(--blue-ink);
-        font-style: italic;
-      }
-      .hint {
-        font-size: 14px;
-        margin: 0;
-      }
-      .cards {
-        display: grid;
-        gap: 12px;
-        margin-top: 12px;
-      }
-      .link {
-        background: none;
-        border: none;
-        color: var(--navy);
-        text-decoration: underline;
-        cursor: pointer;
-        font: inherit;
-        min-height: 44px;
-        padding: 0 8px;
-      }
-      @media (max-width: 520px) {
-        .row,
-        .summary {
-          grid-template-columns: 1fr;
-        }
-      }
-    `,
-  ],
+  styles: [`.feedback{border:1px solid var(--beige);border-radius:8px;background:var(--warm-white);padding:12px 16px;margin:0 0 16px}.countdown{position:relative;text-align:center;background:var(--warm-white);border:1px solid var(--beige);border-radius:6px;padding:24px 16px}.gear{position:absolute;top:8px;right:8px;display:grid;place-items:center;width:44px;height:44px;border:none;border-radius:999px;background:none;color:var(--navy);cursor:pointer}.gear svg{width:24px}.date{font-style:italic;color:var(--blue-ink);margin:0;text-transform:capitalize;padding:0 44px}.days{font-family:'Cormorant Garamond',serif;font-size:clamp(40px,10vw,64px);line-height:1.1;margin:4px 0 0;color:var(--navy)}.settings{display:grid;gap:16px;margin-top:20px;padding-top:16px;border-top:1px solid var(--beige)}.sform{display:flex;flex-wrap:wrap;gap:12px;align-items:end}.sform label{flex:1 1 200px}.ltitle{font-size:20px;text-transform:uppercase;letter-spacing:0.12em;color:var(--navy);border-bottom:1px solid var(--beige);padding-bottom:6px;margin-top:28px}.panel{background:var(--warm-white);border:1px solid var(--beige);border-radius:6px;padding:16px;margin-bottom:16px}.ptop{display:flex;align-items:center;gap:16px;flex-wrap:wrap}.ring{position:relative;width:84px;height:84px;flex-shrink:0}.ring svg{width:84px;transform:rotate(-90deg)}.rtrack{fill:none;stroke:var(--cream);stroke-width:9}.rfill{fill:none;stroke:var(--gold);stroke-width:9;stroke-linecap:round}.rvalue{position:absolute;inset:0;display:grid;place-items:center;font-size:20px;font-weight:700;color:var(--navy)}.big{margin:0;font-size:clamp(28px,7vw,36px);font-weight:700;line-height:1.1;color:var(--navy)}.blabel{margin:2px 0 8px;color:var(--blue-ink)}.badge{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--beige);border-radius:999px;padding:4px 12px;font-size:15px;background:var(--cream)}.badge svg{width:14px;flex-shrink:0}.badge.ok{color:#2e5b34}.badge.above{color:#8c3b2e;font-weight:600}.bar,.paid-bar{border-radius:999px;background:var(--cream);border:1px solid var(--beige);overflow:hidden}.bar{height:10px;margin-top:16px}.bfill{display:block;height:100%}.bfill,.paid-leonardo,.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:12px;text-align:center}.grid p{margin:0;min-width:0}.grid .num{display:block;font-size:19px;font-weight:700;color:var(--navy);overflow-wrap:anywhere}.grid .cap{display:block;color:var(--blue-ink)}.paid-by-summary{margin-top:16px;padding-top:14px;border-top:1px solid var(--beige)}.paid-bar{display:flex;height:14px}.paid-julia,.plabels{display:flex;flex-wrap:wrap;gap:8px 24px;margin:8px 0 0;color:var(--blue-ink);font-size:15px}.pempty{font-size:15px}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}.dlines{margin-bottom:16px}.dlines h4{margin:0 0 8px}.dlines ul{margin:0;padding-left:20px;color:var(--blue-ink)}.dlines .overdue{color:#8c3b2e;font-weight:600}.form{display:grid;gap:12px;background:var(--warm-white);border:1px solid var(--beige);border-radius:6px;padding:16px;margin-bottom:16px}.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}label{display:block;font-size:14px;color:var(--blue-ink);text-align:left}input,select{display:block;width:100%;margin-top:4px;padding:12px;font-size:16px;border:1px solid var(--beige);border-radius:6px;background:var(--warm-white);color:var(--navy)}.factions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.primary{min-height:44px;padding:10px 20px;border-radius:999px;border:1.5px solid var(--gold);background:var(--gold);color:var(--navy);font-style:italic;font-size:19px;font-weight:700;cursor:pointer}.primary:disabled{opacity:0.5;cursor:default}.hint,.pempty{color:var(--blue-ink);font-style:italic;margin:0}.hint{font-size:14px}.cards{display:grid;gap:12px}.link{background:none;border:none;color:var(--navy);text-decoration:underline;cursor:pointer;font:inherit;min-height:44px;padding:0 8px}@media (max-width:520px){.row{grid-template-columns:1fr}.grid{grid-template-columns:1fr 1fr}}`],
 })
 export class WeddingComponent {
   protected readonly feedback = signal('');
@@ -504,6 +325,17 @@ export class WeddingComponent {
   protected readonly notes = signal('');
   protected readonly status = signal<VendorStatus>('cotando');
   protected readonly editing = signal<VendorItem | null>(null);
+  protected readonly settingsOpen = signal(false);
+  protected readonly formOpen = signal(false);
+  protected readonly ringCircumference = 2 * Math.PI * 34;
+  protected readonly alignment = computed(() => budgetAlignment(this.facade.estimate()));
+  protected readonly ringOffset = computed(() => {
+    const percent = Math.min(100, Math.max(0, this.facade.estimate().closedPercent ?? 0));
+    return this.ringCircumference * (1 - percent / 100);
+  });
+  protected readonly paidBarPercent = computed(() =>
+    Math.min(100, Math.max(0, this.facade.estimate().paidPercent ?? 0)),
+  );
 
   private readonly splitExceedsPaid = computed(
     () =>
@@ -586,7 +418,13 @@ export class WeddingComponent {
     this.resetForm();
   }
 
+  protected openForm(): void {
+    this.formOpen.set(true);
+    this.focusFirstField();
+  }
+
   protected startEdit(vendor: VendorItem): void {
+    this.formOpen.set(true);
     this.editing.set(vendor);
     this.name.set(vendor.name);
     this.service.set(vendor.service);
@@ -615,6 +453,7 @@ export class WeddingComponent {
   }
 
   private resetForm(): void {
+    this.formOpen.set(false);
     this.editing.set(null);
     this.name.set('');
     this.service.set('');
@@ -630,6 +469,8 @@ export class WeddingComponent {
   }
 
   protected focusFirstField(): void {
-    document.querySelector<HTMLInputElement>('app-wedding input[name=name]')?.focus();
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLInputElement>('app-wedding input[name=name]')?.focus(),
+    );
   }
 }

@@ -9,6 +9,7 @@ test('Casamento: data padrão 19/08/2028, contagem em dias e edição da data', 
   await expect(page.getByText('19 de agosto de 2028')).toBeVisible();
   await expect(page.getByText(/^\d+ dias$/)).toBeVisible();
 
+  await page.getByRole('button', { name: 'Configurar casamento' }).click();
   await page.getByLabel('Data do casamento').fill('2028-09-02');
   await page.getByRole('button', { name: 'Salvar data' }).click();
   await expect(page.getByText('2 de setembro de 2028')).toBeVisible();
@@ -43,16 +44,18 @@ test('Casamento: fornecedor cotando → fechado, resumo, prazo vencido e apagar'
   // Compromisso tipo Casamento vem da Agenda.
   await expect(page.locator('app-agenda-card', { hasText: 'Prova do vestido' })).toBeVisible();
   // Resumo só de fechados + prazo vencido.
-  await expect(page.locator('.summary').getByText(/Valor total/)).toBeVisible();
+  await expect(page.locator('.panel')).toContainText(/fechado/);
   await expect(page.getByText(/R\$\s?16\.000,00/).first()).toBeVisible();
   await expect(page.getByText(/vencido/).first()).toBeVisible();
 
   // Novo fornecedor nasce cotando e avança pelo botão de estado.
+  await page.getByRole('button', { name: 'Adicionar fornecedor' }).click();
   await page.getByLabel('Fornecedor', { exact: true }).fill('DJ Lucas Win');
   await page.getByLabel('Valor total em R$ (opcional)').fill('11970');
   await page.getByRole('button', { name: 'Adicionar fornecedor' }).click();
   const dj = page.locator('app-vendor-card', { hasText: 'DJ Lucas Win' });
   await expect(dj).toBeVisible();
+  await dj.getByRole('button', { name: /Mais detalhes/ }).click();
   await dj.getByRole('button', { name: /Cotando/ }).click();
   await expect(dj.getByRole('button', { name: /Fechado/ })).toBeVisible();
 
@@ -60,7 +63,7 @@ test('Casamento: fornecedor cotando → fechado, resumo, prazo vencido e apagar'
   await dj.getByRole('button', { name: 'Editar' }).click();
   await page.getByLabel('Já pago em R$ (opcional)').fill('5985');
   await page.getByRole('button', { name: 'Salvar fornecedor' }).click();
-  await expect(dj).toContainText(/já pago/);
+  await expect(dj).toContainText(/pago R\$/);
 
   const dismissText = dismissNextDialog(page);
   await dj.getByRole('button', { name: 'Apagar' }).click();
@@ -76,6 +79,7 @@ test('Casamento: estados vazios e validação do fornecedor', async ({ page }) =
   await page.goto('/');
   await page.getByRole('button', { name: 'Casamento', exact: true }).click();
   await expect(page.getByText(/Cadastre na Agenda com o tipo Casamento/)).toBeVisible();
+  await page.getByRole('button', { name: 'Adicionar fornecedor' }).click();
   await expect(page.getByRole('button', { name: 'Adicionar fornecedor' })).toBeDisabled();
   await expect(page.getByText('Dê o nome do fornecedor para salvar.')).toBeVisible();
   await page.getByLabel('Fornecedor', { exact: true }).fill('Buffet');
@@ -112,7 +116,6 @@ test('Casamento: quem pagou quanto — divisão editável, resumo e selo', async
 
   // Resumo por pessoa com barra rotulada (não só cor).
   const paidBy = page.locator('.paid-by-summary');
-  await expect(paidBy.getByRole('heading', { name: 'Quem já pagou' })).toBeVisible();
   await expect(paidBy).toContainText(/Leonardo/);
   await expect(paidBy).toContainText(/8\.900,00/);
   await expect(paidBy).toContainText(/Júlia/);
@@ -127,6 +130,7 @@ test('Casamento: quem pagou quanto — divisão editável, resumo e selo', async
   await expect(gc.locator('.paid-by')).toContainText('pago pelo Leonardo');
 
   // Editar a divisão pelo formulário atualiza resumo e selo.
+  await gc.getByRole('button', { name: /Mais detalhes/ }).click();
   await gc.getByRole('button', { name: 'Editar' }).click();
   await expect(page.getByLabel('Pago pelo Leonardo (R$) (opcional)')).toHaveValue('6500');
   await page.getByLabel('Pago pelo Leonardo (R$) (opcional)').fill('4000');
@@ -137,6 +141,7 @@ test('Casamento: quem pagou quanto — divisão editável, resumo e selo', async
   await expect(paidBy).toContainText(/4\.900,00/);
 
   // Soma da divisão maior que o já pago bloqueia salvar com o motivo.
+  await foto.getByRole('button', { name: /Mais detalhes/ }).click();
   await foto.getByRole('button', { name: 'Editar' }).click();
   await page.getByLabel('Pago pelo Leonardo (R$) (opcional)').fill('4000');
   await expect(page.getByRole('button', { name: 'Salvar fornecedor' })).toBeDisabled();
@@ -153,7 +158,7 @@ test('Casamento: sem divisão registrada, resumo é honesto e sem selo', async (
   });
   await page.goto('/');
   await page.getByRole('button', { name: 'Casamento', exact: true }).click();
-  await expect(page.locator('.paid-by-summary')).toContainText(/Ainda não registraram quem pagou/);
+  await expect(page.locator('.paid-by-summary')).toContainText(/ainda não registraram/);
   await expect(page.locator('app-vendor-card .paid-by')).toHaveCount(0);
 });
 
@@ -188,28 +193,28 @@ test('Casamento: estimativa x realidade e edição da estimativa', async ({ page
   await page.goto('/');
   await page.getByRole('button', { name: 'Casamento', exact: true }).click();
 
-  const estimate = page.locator('.estimate');
-  await expect(estimate.getByRole('heading', { name: 'Estimativa x realidade' })).toBeVisible();
+  const estimate = page.locator('.panel');
   await expect(estimate).toContainText(/246\.655,00/);
   await expect(estimate).toContainText(/44\.000,00/);
-  await expect(estimate).toContainText(/18% do estimado/);
-  await expect(estimate).toContainText(/Ainda falta fechar cerca de/);
+  await expect(estimate.locator('.ring')).toContainText(/18%/);
+  await expect(estimate).toContainText(/ainda falta fechar/);
   await expect(estimate).toContainText(/205\.155,00/);
 
   // Card: acima do estimado e dentro do estimado.
   const foto = page.locator('app-vendor-card', { hasText: 'Fer e André Fotografia' });
-  await expect(foto.locator('.estimate-line')).toContainText(/estimado/);
-  await expect(foto.locator('.estimate-line')).toContainText(/\+19%/);
+  await expect(foto).toContainText(/\+19% do estimado/);
   const local = page.locator('app-vendor-card', { hasText: 'Cinco Elementos' });
-  await expect(local.locator('.estimate-line')).toContainText('dentro do estimado');
+  await expect(local).toContainText('dentro do estimado');
 
   // Editar a estimativa do fornecedor e a estimativa total.
+  await foto.getByRole('button', { name: /Mais detalhes/ }).click();
   await foto.getByRole('button', { name: 'Editar' }).click();
   await expect(page.getByLabel('Quanto tínhamos estimado (R$) (opcional)')).toHaveValue('13500');
   await page.getByLabel('Quanto tínhamos estimado (R$) (opcional)').fill('16000');
   await page.getByRole('button', { name: 'Salvar fornecedor' }).click();
-  await expect(foto.locator('.estimate-line')).toContainText('dentro do estimado');
+  await expect(foto).toContainText('dentro do estimado');
 
+  await page.getByRole('button', { name: 'Configurar casamento' }).click();
   await page.getByLabel('Estimativa de tudo (R$)').fill('250000');
   await page.getByRole('button', { name: 'Salvar estimativa' }).click();
   await expect(estimate).toContainText(/250\.000,00/);
