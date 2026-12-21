@@ -241,13 +241,16 @@ export function sanitizeDeleted(
 }
 
 const AGENDA_FIELDS = ['title', 'date', 'time', 'type'] as const;
-const WEDDING_FIELDS = ['date'] as const;
+const WEDDING_FIELDS = ['date', 'estimatedTotalBRL'] as const;
 const VENDOR_FIELDS = [
   'name',
   'service',
   'contact',
   'totalBRL',
   'paidBRL',
+  'paidByLeonardoBRL',
+  'paidByJuliaBRL',
+  'estimatedBRL',
   'dueDate',
   'notes',
   'status',
@@ -281,8 +284,9 @@ function sanitizeWedding(item: unknown): CleanItem | null {
   // Singleton: qualquer outro id nessa coleção é descartado.
   if (!base || base.id !== 'casamento-data') return null;
   const date = clearableDate(item['date']);
-  if (date === undefined) return null;
-  return { ...base, date };
+  const estimatedTotalBRL = clearableMoney(item['estimatedTotalBRL']);
+  if (date === undefined || estimatedTotalBRL === undefined) return null;
+  return { ...base, date, estimatedTotalBRL };
 }
 
 function sanitizeVendor(item: unknown): CleanItem | null {
@@ -294,6 +298,9 @@ function sanitizeVendor(item: unknown): CleanItem | null {
   const notes = clearableText(item['notes'], MAX_NOTES);
   const totalBRL = clearableMoney(item['totalBRL']);
   const paidBRL = clearableMoney(item['paidBRL']);
+  const paidByLeonardoBRL = clearableMoney(item['paidByLeonardoBRL']);
+  const paidByJuliaBRL = clearableMoney(item['paidByJuliaBRL']);
+  const estimatedBRL = clearableMoney(item['estimatedBRL']);
   const dueDate = clearableDate(item['dueDate']);
   const status = asEnum(item['status'], ['cotando', 'fechado']);
   if (
@@ -304,12 +311,15 @@ function sanitizeVendor(item: unknown): CleanItem | null {
     notes === null ||
     totalBRL === undefined ||
     paidBRL === undefined ||
+    paidByLeonardoBRL === undefined ||
+    paidByJuliaBRL === undefined ||
+    estimatedBRL === undefined ||
     dueDate === undefined ||
     !status
   ) {
     return null;
   }
-  return { ...base, name, service, contact, totalBRL, paidBRL, dueDate, notes, status };
+  return { ...base, name, service, contact, totalBRL, paidBRL, paidByLeonardoBRL, paidByJuliaBRL, estimatedBRL, dueDate, notes, status };
 }
 
 function sanitizeTrip(item: unknown): CleanItem | null {

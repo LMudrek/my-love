@@ -4,7 +4,9 @@ import { CLOCK } from '@presentation/state/ports.tokens';
 import { todayString, upcomingEvents } from '@domain/modules/agenda';
 import {
   effectiveWeddingDate,
+  estimateSummary,
   NewVendor,
+  paidByPersonSummary,
   vendorDeadlines,
   weddingDaysRemaining,
   weddingSummary,
@@ -22,6 +24,11 @@ export class WeddingFacade {
   readonly date = computed(() => effectiveWeddingDate(this.store.wedding()[0]));
   readonly daysRemaining = computed(() => weddingDaysRemaining(this.date(), this.today()));
   readonly summary = computed(() => weddingSummary(this.vendors()));
+  readonly paidBy = computed(() => paidByPersonSummary(this.vendors()));
+  readonly estimatedTotal = computed(
+    () => this.store.wedding()[0]?.estimatedTotalBRL ?? null,
+  );
+  readonly estimate = computed(() => estimateSummary(this.vendors(), this.estimatedTotal()));
   readonly deadlines = computed(() => vendorDeadlines(this.vendors(), this.today()));
   /** Compromissos de casamento ainda por vir (aniversário não entra). */
   readonly appointments = computed(() =>
@@ -41,6 +48,10 @@ export class WeddingFacade {
 
   setDate(date: string): void {
     this.store.setWeddingDate(date);
+  }
+
+  setEstimate(estimatedTotalBRL: number | null): void {
+    this.store.setWeddingEstimate(estimatedTotalBRL);
   }
 
   addVendor(data: NewVendor): void {

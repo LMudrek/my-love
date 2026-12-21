@@ -19,14 +19,22 @@ export const DEFAULT_WEDDING_DATE = '2028-08-19';
 export interface WeddingConfig extends ModuleItem {
   id: typeof WEDDING_CONFIG_ID;
   date: string | null; // YYYY-MM-DD ou null (limpo → volta ao padrão na UI)
+  estimatedTotalBRL: number | null; // estimativa original do casamento inteiro
 }
 
-export const WEDDING_FIELDS = ['date'] as const;
+export const WEDDING_FIELDS = ['date', 'estimatedTotalBRL'] as const;
 
-export function createWeddingConfig(date: string | null, now: number): WeddingConfig {
+export function createWeddingConfig(
+  date: string | null,
+  now: number,
+  estimatedTotalBRL: number | null = null,
+): WeddingConfig {
   if (date !== null && !isValidDate(date)) throw new Error('Data do casamento inválida.');
+  if (!isValidMoney(estimatedTotalBRL)) {
+    throw new Error('A estimativa não pode ser negativa.');
+  }
   return stampAllFields(
-    { id: WEDDING_CONFIG_ID, date, createdAt: now, updatedAt: now },
+    { id: WEDDING_CONFIG_ID, date, estimatedTotalBRL, createdAt: now, updatedAt: now },
     WEDDING_FIELDS,
     now,
   );
@@ -36,9 +44,13 @@ export function editWeddingConfig(
   item: WeddingConfig,
   date: string | null,
   now: number,
+  estimatedTotalBRL: number | null = item.estimatedTotalBRL ?? null,
 ): WeddingConfig {
   if (date !== null && !isValidDate(date)) throw new Error('Data do casamento inválida.');
-  return editModuleItem(item, { date }, WEDDING_FIELDS, now);
+  if (!isValidMoney(estimatedTotalBRL)) {
+    throw new Error('A estimativa não pode ser negativa.');
+  }
+  return editModuleItem(item, { date, estimatedTotalBRL }, WEDDING_FIELDS, now);
 }
 
 /** Data efetiva: a salva, ou o padrão do casal quando não há config. */
@@ -72,6 +84,9 @@ export interface VendorItem extends ModuleItem {
   contact: string;
   totalBRL: number | null;
   paidBRL: number | null;
+  paidByLeonardoBRL: number | null; // quanto do já pago saiu do Leonardo
+  paidByJuliaBRL: number | null; // quanto do já pago saiu da Júlia
+  estimatedBRL: number | null; // quanto tinham estimado para este fornecedor
   dueDate: string | null; // próximo prazo (YYYY-MM-DD)
   notes: string;
   status: VendorStatus;
@@ -83,6 +98,9 @@ export const VENDOR_FIELDS = [
   'contact',
   'totalBRL',
   'paidBRL',
+  'paidByLeonardoBRL',
+  'paidByJuliaBRL',
+  'estimatedBRL',
   'dueDate',
   'notes',
   'status',
@@ -94,6 +112,9 @@ export interface NewVendor {
   contact?: string;
   totalBRL?: number | null;
   paidBRL?: number | null;
+  paidByLeonardoBRL?: number | null;
+  paidByJuliaBRL?: number | null;
+  estimatedBRL?: number | null;
   dueDate?: string | null;
   notes?: string;
   status: VendorStatus;
@@ -104,8 +125,25 @@ function normalizeVendor(data: NewVendor): Omit<VendorItem, keyof ModuleItem> {
   if (!name) throw new Error('Fornecedor precisa de nome.');
   const totalBRL = data.totalBRL ?? null;
   const paidBRL = data.paidBRL ?? null;
-  if (!isValidMoney(totalBRL) || !isValidMoney(paidBRL)) {
+  const paidByLeonardoBRL = data.paidByLeonardoBRL ?? null;
+  const paidByJuliaBRL = data.paidByJuliaBRL ?? null;
+  const estimatedBRL = data.estimatedBRL ?? null;
+  if (
+    !isValidMoney(totalBRL) ||
+    !isValidMoney(paidBRL) ||
+    !isValidMoney(paidByLeonardoBRL) ||
+    !isValidMoney(paidByJuliaBRL) ||
+    !isValidMoney(estimatedBRL)
+  ) {
     throw new Error('Valores do fornecedor não podem ser negativos.');
+  }
+  if (
+    paidBRL !== null &&
+    paidByLeonardoBRL !== null &&
+    paidByJuliaBRL !== null &&
+    paidByLeonardoBRL + paidByJuliaBRL > paidBRL
+  ) {
+    throw new Error('A soma do que cada um pagou não pode passar do já pago.');
   }
   const dueDate = data.dueDate ? data.dueDate : null;
   if (dueDate !== null && !isValidDate(dueDate)) throw new Error('Prazo inválido.');
@@ -115,6 +153,9 @@ function normalizeVendor(data: NewVendor): Omit<VendorItem, keyof ModuleItem> {
     contact: (data.contact ?? '').trim(),
     totalBRL,
     paidBRL,
+    paidByLeonardoBRL,
+    paidByJuliaBRL,
+    estimatedBRL,
     dueDate,
     notes: (data.notes ?? '').trim(),
     status: data.status,
@@ -170,4 +211,85 @@ export function vendorDeadlines(vendors: VendorItem[], today: string): VendorDea
       overdue: (vendor.dueDate as string) < today,
     }))
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+}
+
+export interface PaidByPersonSummary {
+  leonardoBRL: number;
+  juliaBRL: number;
+  /** true quando algum fornecedor fechado tem divisão registrada. */
+  hasData: boolean;
+}
+
+/** Quem já pagou quanto: soma da divisão só dos fornecedores fechados.
+ * Fornecedor antigo sem os campos conta como sem divisão (null). */
+export function paidByPersonSummary(vendors: VendorItem[]): PaidByPersonSummary {
+  const closed = vendors.filter((v) => v.status === 'fechado');
+  return {
+    leonardoBRL: closed.reduce((sum, v) => sum + (v.paidByLeonardoBRL ?? 0), 0),
+    juliaBRL: closed.reduce((sum, v) => sum + (v.paidByJuliaBRL ?? 0), 0),
+    hasData: closed.some(
+      (v) => (v.paidByLeonardoBRL ?? 0) > 0 || (v.paidByJuliaBRL ?? 0) > 0,
+    ),
+  };
+}
+
+export type VendorPaidBy =
+  | { kind: 'none' }
+  | { kind: 'leonardo' }
+  | { kind: 'julia' }
+  | { kind: 'split'; leonardoBRL: number; juliaBRL: number };
+
+/** Selo "quem pagou" do card: sem divisão registrada, nenhum selo. */
+export function vendorPaidBy(item: VendorItem): VendorPaidBy {
+  const leonardo = item.paidByLeonardoBRL ?? 0;
+  const julia = item.paidByJuliaBRL ?? 0;
+  if (leonardo > 0 && julia > 0) return { kind: 'split', leonardoBRL: leonardo, juliaBRL: julia };
+  if (leonardo > 0) return { kind: 'leonardo' };
+  if (julia > 0) return { kind: 'julia' };
+  return { kind: 'none' };
+}
+
+export interface EstimateSummary {
+  estimatedTotalBRL: number | null;
+  closedBRL: number;
+  paidBRL: number;
+  /** % do estimado já fechado (null sem estimativa total). */
+  closedPercent: number | null;
+  /** Estimado que ainda não virou contrato (null sem os dois dados). */
+  stillToCloseBRL: number | null;
+}
+
+/** Estimativa x realidade: o que imaginaram gastar, o que já fecharam
+ * e o que ainda falta fechar. Sem estimativa, nada é inventado. */
+export function estimateSummary(
+  vendors: VendorItem[],
+  estimatedTotalBRL: number | null,
+): EstimateSummary {
+  const closed = vendors.filter((v) => v.status === 'fechado');
+  const closedBRL = closed.reduce((sum, v) => sum + (v.totalBRL ?? 0), 0);
+  const paidBRL = closed.reduce((sum, v) => sum + (v.paidBRL ?? 0), 0);
+  const estimatedClosed = closed.filter((v) => v.estimatedBRL !== null && v.estimatedBRL !== undefined);
+  return {
+    estimatedTotalBRL,
+    closedBRL,
+    paidBRL,
+    closedPercent:
+      estimatedTotalBRL !== null && estimatedTotalBRL > 0
+        ? (closedBRL / estimatedTotalBRL) * 100
+        : null,
+    stillToCloseBRL:
+      estimatedTotalBRL !== null && estimatedClosed.length > 0
+        ? Math.max(
+            0,
+            estimatedTotalBRL -
+              estimatedClosed.reduce((sum, v) => sum + (v.estimatedBRL ?? 0), 0),
+          )
+        : null,
+  };
+}
+
+/** Variância do card: % acima do estimado (null sem estimativa/total). */
+export function vendorEstimateVariance(item: VendorItem): number | null {
+  if (!item.estimatedBRL || item.totalBRL === null) return null;
+  return ((item.totalBRL - item.estimatedBRL) / item.estimatedBRL) * 100;
 }

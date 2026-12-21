@@ -33,6 +33,7 @@ import {
   editVendor as editVendorUseCase,
   removeVendor as removeVendorUseCase,
   setWeddingDate as setWeddingDateUseCase,
+  setWeddingEstimate as setWeddingEstimateUseCase,
 } from '@application/modules/wedding-use-cases';
 import {
   addTrip as addTripUseCase,
@@ -180,6 +181,10 @@ export class StoreService {
   // ---- Casamento ----
   setWeddingDate(date: string): void {
     setWeddingDateUseCase(this.deps, date);
+  }
+
+  setWeddingEstimate(estimatedTotalBRL: number | null): void {
+    setWeddingEstimateUseCase(this.deps, estimatedTotalBRL);
   }
 
   addVendor(data: NewVendor): VendorItem {

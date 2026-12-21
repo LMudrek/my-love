@@ -1,4 +1,4 @@
-import { CurrencyPipe } from '@angular/common';
+import { CurrencyPipe, DecimalPipe } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -25,7 +25,7 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
 @Component({
   selector: 'app-wedding',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, CurrencyPipe, AgendaCardComponent, VendorCardComponent, ModuleHeaderComponent, EmptyStateComponent],
+  imports: [FormsModule, CurrencyPipe, DecimalPipe, AgendaCardComponent, VendorCardComponent, ModuleHeaderComponent, EmptyStateComponent],
   template: `
     <section aria-labelledby="wedding-heading">
       <app-module-header
@@ -74,6 +74,59 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
           <p>Falta pagar <strong>{{ facade.summary().remainingBRL | currency: 'BRL' }}</strong></p>
         </div>
       }
+      @if (facade.sortedVendors().length > 0) {
+        <div class="estimate" aria-label="Estimativa e realidade">
+          <h4>Estimativa x realidade</h4>
+          @if (facade.estimate().estimatedTotalBRL !== null) {
+            <p class="estimate-line">
+              Vocês estimaram <strong>{{ facade.estimate().estimatedTotalBRL | currency: 'BRL' }}</strong>
+              para tudo. Já fecharam <strong>{{ facade.estimate().closedBRL | currency: 'BRL' }}</strong>
+              @if (facade.estimate().closedPercent !== null) {
+                ({{ facade.estimate().closedPercent | number: '1.0-0' }}% do estimado)
+              }
+              e pagaram <strong>{{ facade.estimate().paidBRL | currency: 'BRL' }}</strong>.
+              @if (facade.estimate().stillToCloseBRL !== null) {
+                Ainda falta fechar cerca de
+                <strong>{{ facade.estimate().stillToCloseBRL | currency: 'BRL' }}</strong>
+                do que foi estimado.
+              }
+            </p>
+          } @else {
+            <p class="estimate-line">Guardem aqui quanto vocês estimaram para o casamento inteiro e comparem com o que já fecharam.</p>
+          }
+          <form class="estimate-form" (submit)="saveEstimate(); $event.preventDefault()">
+            <label>
+              Estimativa de tudo (R$)
+              <input type="number" [(ngModel)]="estimateInput" name="estimateTotal" min="0" step="0.01" />
+            </label>
+            <button type="submit" class="link" [disabled]="estimateInput() !== null && estimateInput()! < 0">Salvar estimativa</button>
+          </form>
+        </div>
+        <div class="paid-by-summary" aria-label="Quem já pagou">
+          <h4>Quem já pagou</h4>
+          @if (facade.paidBy().hasData) {
+            <div
+              class="paid-bar"
+              role="img"
+              [attr.aria-label]="
+                'Leonardo pagou ' +
+                (facade.paidBy().leonardoBRL | currency: 'BRL') +
+                ' e Júlia pagou ' +
+                (facade.paidBy().juliaBRL | currency: 'BRL')
+              "
+            >
+              <span class="paid-leonardo" [style.width.%]="leonardoShare()"></span>
+              <span class="paid-julia" [style.width.%]="juliaShare()"></span>
+            </div>
+            <p class="paid-labels">
+              <span><span class="dot dot-leonardo" aria-hidden="true"></span>Leonardo <strong>{{ facade.paidBy().leonardoBRL | currency: 'BRL' }}</strong></span>
+              <span><span class="dot dot-julia" aria-hidden="true"></span>Júlia <strong>{{ facade.paidBy().juliaBRL | currency: 'BRL' }}</strong></span>
+            </p>
+          } @else {
+            <p class="paid-empty">Ainda não registraram quem pagou. Ao editar um fornecedor, preencham quanto saiu de cada um.</p>
+          }
+        </div>
+      }
       @if (facade.deadlines().length > 0) {
         <div class="deadlines">
           <h4>Prazos de pagamento</h4>
@@ -114,6 +167,20 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
           <label>
             Já pago em R$ (opcional)
             <input type="number" [(ngModel)]="paid" name="paid" min="0" step="0.01" />
+          </label>
+        </div>
+        <label>
+          Quanto tínhamos estimado (R$) (opcional)
+          <input type="number" [(ngModel)]="estimated" name="estimated" min="0" step="0.01" />
+        </label>
+        <div class="row">
+          <label>
+            Pago pelo Leonardo (R$) (opcional)
+            <input type="number" [(ngModel)]="paidByLeonardo" name="paidByLeonardo" min="0" step="0.01" />
+          </label>
+          <label>
+            Pago pela Júlia (R$) (opcional)
+            <input type="number" [(ngModel)]="paidByJulia" name="paidByJulia" min="0" step="0.01" />
           </label>
         </div>
         <div class="row">
@@ -229,6 +296,81 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
         display: block;
         color: var(--navy);
         font-size: 19px;
+      }
+      .estimate {
+        margin-bottom: 16px;
+      }
+      .estimate h4 {
+        margin: 0 0 8px;
+        font-size: 18px;
+      }
+      .estimate-line {
+        margin: 0 0 8px;
+        color: var(--blue-ink);
+        font-size: 16px;
+        line-height: 1.5;
+      }
+      .estimate-line strong {
+        color: var(--navy);
+      }
+      .estimate-form {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: end;
+      }
+      .estimate-form label {
+        flex: 1 1 200px;
+      }
+      .paid-by-summary {
+        margin-bottom: 16px;
+      }
+      .paid-by-summary h4 {
+        margin: 0 0 8px;
+        font-size: 18px;
+      }
+      .paid-bar {
+        display: flex;
+        height: 14px;
+        border-radius: 999px;
+        overflow: hidden;
+        border: 1px solid var(--beige);
+      }
+      .paid-leonardo {
+        background: var(--navy);
+      }
+      .paid-julia {
+        background: var(--gold);
+      }
+      .paid-labels {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 24px;
+        margin: 8px 0 0;
+        color: var(--blue-ink);
+        font-size: 15px;
+      }
+      .paid-labels strong {
+        color: var(--navy);
+      }
+      .paid-empty {
+        margin: 0;
+        color: var(--blue-ink);
+        font-style: italic;
+        font-size: 15px;
+      }
+      .dot {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        margin-right: 6px;
+      }
+      .dot-leonardo {
+        background: var(--navy);
+      }
+      .dot-julia {
+        background: var(--gold);
       }
       .deadlines {
         margin-bottom: 16px;
@@ -354,27 +496,53 @@ export class WeddingComponent {
   protected readonly contact = signal('');
   protected readonly total = signal<number | null>(null);
   protected readonly paid = signal<number | null>(null);
+  protected readonly paidByLeonardo = signal<number | null>(null);
+  protected readonly paidByJulia = signal<number | null>(null);
+  protected readonly estimated = signal<number | null>(null);
+  protected readonly estimateInput = signal<number | null>(null);
   protected readonly dueDate = signal('');
   protected readonly notes = signal('');
   protected readonly status = signal<VendorStatus>('cotando');
   protected readonly editing = signal<VendorItem | null>(null);
 
+  private readonly splitExceedsPaid = computed(
+    () =>
+      this.paid() !== null &&
+      this.paidByLeonardo() !== null &&
+      this.paidByJulia() !== null &&
+      this.paidByLeonardo()! + this.paidByJulia()! > this.paid()!,
+  );
   protected readonly canSaveVendor = computed(
     () =>
       this.name().trim().length > 0 &&
       (this.total() === null || this.total()! >= 0) &&
-      (this.paid() === null || this.paid()! >= 0),
+      (this.paid() === null || this.paid()! >= 0) &&
+      (this.paidByLeonardo() === null || this.paidByLeonardo()! >= 0) &&
+      (this.paidByJulia() === null || this.paidByJulia()! >= 0) &&
+      (this.estimated() === null || this.estimated()! >= 0) &&
+      !this.splitExceedsPaid(),
   );
   protected readonly vendorHint = computed(() =>
     this.name().trim().length === 0
       ? 'Dê o nome do fornecedor para salvar.'
-      : 'Valores não podem ser negativos.',
+      : this.splitExceedsPaid()
+        ? 'A soma do que cada um pagou não pode passar do já pago. Confira os valores.'
+        : 'Valores não podem ser negativos.',
   );
+  protected readonly leonardoShare = computed(() => {
+    const { leonardoBRL, juliaBRL } = this.facade.paidBy();
+    const total = leonardoBRL + juliaBRL;
+    return total > 0 ? (leonardoBRL / total) * 100 : 0;
+  });
+  protected readonly juliaShare = computed(() => 100 - this.leonardoShare());
 
   constructor() {
     // A data salva pode chegar pelo sync depois da tela abrir.
     effect(() => {
       this.dateInput.set(this.facade.date());
+    });
+    effect(() => {
+      this.estimateInput.set(this.facade.estimatedTotal());
     });
   }
 
@@ -388,6 +556,11 @@ export class WeddingComponent {
     this.feedback.set('Data do casamento salva. A contagem já foi atualizada.');
   }
 
+  protected saveEstimate(): void {
+    this.facade.setEstimate(this.estimateInput());
+    this.feedback.set('Estimativa salva. A comparação já foi atualizada.');
+  }
+
   protected saveVendor(): void {
     if (!this.canSaveVendor()) return;
     const data = {
@@ -396,6 +569,9 @@ export class WeddingComponent {
       contact: this.contact(),
       totalBRL: this.total(),
       paidBRL: this.paid(),
+      paidByLeonardoBRL: this.paidByLeonardo(),
+      paidByJuliaBRL: this.paidByJulia(),
+      estimatedBRL: this.estimated(),
       dueDate: this.dueDate() || null,
       notes: this.notes(),
       status: this.status(),
@@ -417,6 +593,9 @@ export class WeddingComponent {
     this.contact.set(vendor.contact);
     this.total.set(vendor.totalBRL);
     this.paid.set(vendor.paidBRL);
+    this.paidByLeonardo.set(vendor.paidByLeonardoBRL ?? null);
+    this.paidByJulia.set(vendor.paidByJuliaBRL ?? null);
+    this.estimated.set(vendor.estimatedBRL ?? null);
     this.dueDate.set(vendor.dueDate ?? '');
     this.notes.set(vendor.notes);
     this.status.set(vendor.status);
@@ -442,6 +621,9 @@ export class WeddingComponent {
     this.contact.set('');
     this.total.set(null);
     this.paid.set(null);
+    this.paidByLeonardo.set(null);
+    this.paidByJulia.set(null);
+    this.estimated.set(null);
     this.dueDate.set('');
     this.notes.set('');
     this.status.set('cotando');
