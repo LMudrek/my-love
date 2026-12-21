@@ -1,7 +1,7 @@
 import { computed, inject, Injectable } from '@angular/core';
-import { StoreService } from '../../core/services/store.service';
-import { SyncService } from '../../core/services/sync.service';
-import { syncFooterText } from '../../domain/sync/sync-decision';
+import { StoreService } from '@presentation/state/store.service';
+import { SyncService } from '@presentation/state/sync.service';
+import { syncFooterText } from '@domain/sync/sync-decision';
 
 /**
  * Facade do shell (T16): rodapé de sincronização, exportar e apagar

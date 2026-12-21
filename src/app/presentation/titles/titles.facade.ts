@@ -1,10 +1,11 @@
 import { computed, inject, Injectable } from '@angular/core';
-import { Observable } from 'rxjs';
-import { NewTitle } from '../../application/catalog/title-use-cases';
-import { StoreService } from '../../core/services/store.service';
-import { TitleSearchService } from '../../core/services/title-search.service';
-import { PersonId } from '../../domain/catalog/person';
-import { TitleSearchResult, TitleStatus } from '../../domain/catalog/title';
+import { NewTitle } from '@application/catalog/title-use-cases';
+import { LatestSearch } from '@application/search/latest-search';
+import { searchTitles } from '@application/search/search-titles';
+import { TELEMETRY, TITLE_SEARCH_PORT } from '@presentation/state/ports.tokens';
+import { StoreService } from '@presentation/state/store.service';
+import { PersonId } from '@domain/catalog/person';
+import { TitleSearchResult, TitleStatus } from '@domain/catalog/title';
 
 /**
  * Facade de Filmes e Séries (T16): o componente e o card falam só com
@@ -15,7 +16,9 @@ import { TitleSearchResult, TitleStatus } from '../../domain/catalog/title';
 @Injectable({ providedIn: 'root' })
 export class TitlesFacade {
   private readonly store = inject(StoreService);
-  private readonly searchService = inject(TitleSearchService);
+  private readonly searchPort = inject(TITLE_SEARCH_PORT);
+  private readonly telemetry = inject(TELEMETRY);
+  private readonly latestSearch = new LatestSearch();
 
   readonly titles = this.store.titles;
   readonly lists = this.store.titleLists;
@@ -63,8 +66,26 @@ export class TitlesFacade {
     ];
   });
 
-  search(query: string): Observable<TitleSearchResult[]> {
-    return this.searchService.search(query, 'serie');
+  /**
+   * Busca séries com cancelamento (T20): uma busca nova invalida a
+   * anterior — o resultado velho volta null e a tela ignora. Erro da
+   * busca vigente propaga (REQ-13) e registra telemetria.
+   */
+  search(query: string): Promise<TitleSearchResult[] | null> {
+    return this.latestSearch.run(() =>
+      searchTitles(
+        {
+          searchPort: this.searchPort,
+          onError: (err) =>
+            this.telemetry.record(
+              'search_failed',
+              err instanceof Error ? err.message : 'busca externa falhou',
+            ),
+        },
+        query,
+        'serie',
+      ),
+    );
   }
 
   addTitle(data: NewTitle): void {

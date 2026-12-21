@@ -7,7 +7,9 @@
  * correlation id e instante.
  */
 
-export type ClientEventType = 'client_error' | 'sync_failed' | 'search_failed' | 'join_failed';
+import type { ClientEventType } from '../../domain/ports/telemetry.port';
+
+export type { ClientEventType };
 
 export interface ClientEvent {
   type: ClientEventType;

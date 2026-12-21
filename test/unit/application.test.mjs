@@ -244,3 +244,43 @@ describe('caso de uso de busca', () => {
     assert.equal(recorded.message, 'TVMaze fora');
   });
 });
+
+describe('busca com cancelamento (T20)', () => {
+  it('só o resultado da última busca vale', async () => {
+    const { LatestSearch } = await import(
+      '../../out-tsc/tests/application/search/latest-search.js'
+    );
+    const latest = new LatestSearch();
+    let resolveFirst;
+    const first = latest.run(
+      () =>
+        new Promise((resolve) => {
+          resolveFirst = () => resolve(['velho']);
+        }),
+    );
+    const second = latest.run(async () => ['novo']);
+    assert.deepEqual(await second, ['novo']);
+    resolveFirst();
+    assert.equal(await first, null);
+  });
+
+  it('erro de busca substituída é descartado; o da vigente propaga', async () => {
+    const { LatestSearch } = await import(
+      '../../out-tsc/tests/application/search/latest-search.js'
+    );
+    const latest = new LatestSearch();
+    let rejectFirst;
+    const first = latest.run(
+      () =>
+        new Promise((_, reject) => {
+          rejectFirst = () => reject(new Error('velho falhou'));
+        }),
+    );
+    const second = latest.run(async () => {
+      throw new Error('vigente falhou');
+    });
+    await assert.rejects(second, /vigente falhou/);
+    rejectFirst();
+    assert.equal(await first, null);
+  });
+});

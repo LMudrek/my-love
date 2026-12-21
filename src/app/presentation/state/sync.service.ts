@@ -1,24 +1,17 @@
-import { effect, Injectable, inject, signal } from '@angular/core';
-import { environment } from '../../../environments/environment';
-import { PersonId } from '../../domain/catalog/person';
+import { effect, inject, Injectable, signal } from '@angular/core';
 import {
   CoupleDeps,
   createCouple as createCoupleUseCase,
   joinCouple as joinCoupleUseCase,
   leaveCouple as leaveCoupleUseCase,
   regenerateCode as regenerateCodeUseCase,
-} from '../../application/couple/couple-use-cases';
-import { JoinSession } from '../../domain/sync/join-flow';
-import { SyncMode, SyncStatus } from '../../domain/sync/sync-decision';
-import { CouplePort } from '../../domain/ports/couple.port';
-import { SessionStore } from '../../domain/ports/session-store.port';
-import { SyncPort } from '../../domain/ports/sync.port';
-import { WorkerCoupleAdapter } from '../../infrastructure/http/worker-couple.adapter';
-import { WorkerHttpClient } from '../../infrastructure/http/worker-http-client';
-import { WorkerSyncAdapter } from '../../infrastructure/http/worker-sync.adapter';
-import { LocalStorageSessionStore } from '../../infrastructure/storage/local-storage-session.store';
-import { SyncEngine } from '../../application/sync/sync-engine';
-import { TelemetryService } from '../observability/telemetry.service';
+} from '@application/couple/couple-use-cases';
+import { SyncEngine } from '@application/sync/sync-engine';
+import { PersonId } from '@domain/catalog/person';
+import { JoinSession } from '@domain/sync/join-flow';
+import { SyncMode, SyncStatus } from '@domain/sync/sync-decision';
+import { environment } from '../../../environments/environment';
+import { COUPLE_PORT, SESSION_STORE, SYNC_PORT } from './ports.tokens';
 import { StoreService } from './store.service';
 
 const POLL_MS = 15_000;
@@ -44,20 +37,12 @@ type CoupleSession = JoinSession;
 @Injectable({ providedIn: 'root' })
 export class SyncService {
   private readonly store = inject(StoreService);
-  private readonly telemetry = inject(TelemetryService);
 
-  // Portas (T10) + adaptadores (T11/T12): sessão local e HTTP do
-  // Worker atrás de contrato; o fetch mora no WorkerHttpClient.
-  private readonly sessionStore: SessionStore = new LocalStorageSessionStore();
-  private readonly http = new WorkerHttpClient({
-    baseUrl: environment.workerUrl,
-    getToken: () => this.session()?.memberToken ?? null,
-    onFailure: (method, path, detail, correlationId) =>
-      this.telemetry.record('sync_failed', `${method} ${path} ${detail}`, correlationId),
-    onSuccess: (token) => void this.telemetry.flush(token),
-  });
-  private readonly syncPort: SyncPort = new WorkerSyncAdapter(this.http);
-  private readonly couplePort: CouplePort = new WorkerCoupleAdapter(this.http);
+  // Portas injetadas por token (T21): sessão local e HTTP do Worker
+  // atrás de contrato; o adaptador é escolhido no app.config.ts.
+  private readonly sessionStore = inject(SESSION_STORE);
+  private readonly syncPort = inject(SYNC_PORT);
+  private readonly couplePort = inject(COUPLE_PORT);
 
   readonly enabled = environment.workerUrl.trim().length > 0;
   readonly mode = signal<SyncMode>('local');

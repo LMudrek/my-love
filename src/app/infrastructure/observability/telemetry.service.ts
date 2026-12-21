@@ -1,9 +1,9 @@
 import { ErrorHandler, inject, Injectable, Injector } from '@angular/core';
 import { environment } from '../../../environments/environment';
+import { ClientEventType, TelemetryPort } from '../../domain/ports/telemetry.port';
 import {
   appendToBuffer,
   ClientEvent,
-  ClientEventType,
   makeClientEvent,
   MAX_BATCH_EVENTS,
   parseBuffer,
@@ -19,7 +19,7 @@ const BUFFER_KEY = 'central-do-casal-telemetry-v1';
  * próxima tentativa; telemetria nunca quebra o app.
  */
 @Injectable({ providedIn: 'root' })
-export class TelemetryService {
+export class TelemetryService implements TelemetryPort {
   private buffer: ClientEvent[] = this.load();
   private flushing = false;
 

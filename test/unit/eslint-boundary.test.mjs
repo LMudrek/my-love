@@ -52,18 +52,28 @@ describe('fronteiras hexagonais no lint', () => {
     assert.equal(boundaryErrors(messages).length, 0);
   });
 
-  it('features/ importando infrastructure/ falha', () => {
-    const messages = lint(
+  it('presentation/ importando infrastructure/ falha (relativo e alias)', () => {
+    for (const code of [
       "import { x } from '../../infrastructure/http/worker-sync.adapter';\nexport { x };\n",
-      'src/app/features/titles/exemplo.ts',
+      "import { x } from '@infrastructure/http/worker-sync.adapter';\nexport { x };\n",
+    ]) {
+      const messages = lint(code, 'src/app/presentation/titles/exemplo.ts');
+      assert.equal(boundaryErrors(messages).length, 1);
+    }
+  });
+
+  it('componente importando presentation/state falha (T16)', () => {
+    const messages = lint(
+      "import { StoreService } from '@presentation/state/store.service';\nexport { StoreService };\n",
+      'src/app/presentation/titles/titles.component.ts',
     );
     assert.equal(boundaryErrors(messages).length, 1);
   });
 
-  it('core/ importando features/ falha', () => {
+  it('infrastructure/ importando presentation/ falha', () => {
     const messages = lint(
-      "import { TitlesComponent } from '../../features/titles/titles.component';\nexport { TitlesComponent };\n",
-      'src/app/core/services/exemplo.ts',
+      "import { TitlesFacade } from '@presentation/titles/titles.facade';\nexport { TitlesFacade };\n",
+      'src/app/infrastructure/http/exemplo.ts',
     );
     assert.equal(boundaryErrors(messages).length, 1);
   });

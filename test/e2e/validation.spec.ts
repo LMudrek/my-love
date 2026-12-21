@@ -6,18 +6,21 @@ test('Botões de formulário desabilitados sem os campos', async ({ page }) => {
   // Busca vazia.
   await expect(page.getByRole('button', { name: 'Buscar' })).toBeDisabled();
 
-  // Título manual vazio.
+  // Título manual vazio: botão desabilitado + motivo visível (T19).
   await page.getByText('Adicionar manual (filme ou série)').click();
   await expect(page.getByRole('button', { name: 'Adicionar à lista' })).toBeDisabled();
+  await expect(page.getByText('Dê um título para adicionar à lista.')).toBeVisible();
 
-  // Código com menos de 6 caracteres.
+  // Código com menos de 6 caracteres: botão desabilitado + motivo visível.
   await page.getByLabel('Código de convite').fill('AB');
   await expect(page.getByRole('button', { name: 'Entrar com código' })).toBeDisabled();
+  await expect(page.getByText(/O código tem 8 letras/)).toBeVisible();
 
-  // Rolê sem título.
+  // Rolê sem título: botão desabilitado + motivo visível (T19).
   await page.getByRole('button', { name: 'Rolês' }).click();
   await expect(page.getByRole('button', { name: 'Adicionar rolê' })).toBeDisabled();
+  await expect(page.getByText('Dê um nome ao rolê para adicionar.')).toBeVisible();
 
-  // Nenhuma mensagem de erro em nenhum caso — a validação é silêncio.
+  // Os motivos são dicas, não alertas: nenhum role=alert na tela.
   await expect(page.getByRole('alert')).toHaveCount(0);
 });

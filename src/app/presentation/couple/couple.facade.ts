@@ -1,9 +1,9 @@
 import { computed, inject, Injectable } from '@angular/core';
-import { StoreService } from '../../core/services/store.service';
-import { SyncService } from '../../core/services/sync.service';
-import { PersonId } from '../../domain/catalog/person';
-import { hasLocalData } from '../../domain/sync/sync-decision';
-import { ImportData } from '../../domain/sync/tombstones';
+import { StoreService } from '@presentation/state/store.service';
+import { SyncService } from '@presentation/state/sync.service';
+import { PersonId } from '@domain/catalog/person';
+import { hasLocalData } from '@domain/sync/sync-decision';
+import { ImportData } from '@domain/sync/tombstones';
 
 /**
  * Facade da central (T16): sessão, modo e intenções de

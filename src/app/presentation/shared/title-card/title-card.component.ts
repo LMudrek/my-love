@@ -1,8 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { isTogether, PEOPLE, PersonId } from '../../domain/catalog/person';
-import { TitleItem, TitleStatus } from '../../domain/catalog/title';
-import { StarRatingComponent } from '../star-rating/star-rating.component';
+import { isTogether, PEOPLE, PersonId } from '@domain/catalog/person';
+import { TitleItem, TitleStatus } from '@domain/catalog/title';
+import { StarRatingComponent } from '@presentation/shared/star-rating/star-rating.component';
 
 /**
  * Um título na lista: pôster, quem marcou, status e notas de 1 a 5.

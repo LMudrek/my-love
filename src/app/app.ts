@@ -1,8 +1,10 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
-import { ShellFacade } from './presentation/shell/shell.facade';
-import { CoupleComponent } from './features/couple/couple.component';
-import { RolesComponent } from './features/roles/roles.component';
-import { TitlesComponent } from './features/titles/titles.component';
+import { ShellFacade } from '@presentation/shell/shell.facade';
+import { ConfirmDialogComponent } from '@presentation/shared/confirm-dialog/confirm-dialog.component';
+import { ConfirmDialogService } from '@presentation/shared/confirm-dialog/confirm-dialog.service';
+import { CoupleComponent } from '@presentation/couple/couple.component';
+import { RolesComponent } from '@presentation/roles/roles.component';
+import { TitlesComponent } from '@presentation/titles/titles.component';
 
 type Tab = 'titles' | 'roles';
 
@@ -10,7 +12,7 @@ type Tab = 'titles' | 'roles';
 @Component({
   selector: 'app-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TitlesComponent, RolesComponent, CoupleComponent],
+  imports: [TitlesComponent, RolesComponent, CoupleComponent, ConfirmDialogComponent],
   template: `
     <div class="awning" aria-hidden="true"></div>
     <header class="hero">
@@ -59,6 +61,8 @@ type Tab = 'titles' | 'roles';
       <button type="button" class="link" (click)="exportData()">Exportar meus dados</button>
       <button type="button" class="link danger" (click)="clear()">Apagar tudo</button>
     </footer>
+
+    <app-confirm-dialog />
   `,
   styles: [
     `
@@ -169,6 +173,7 @@ type Tab = 'titles' | 'roles';
 export class App {
   protected readonly tab = signal<Tab>('titles');
   protected readonly shell = inject(ShellFacade);
+  private readonly confirmDialog = inject(ConfirmDialogService);
 
   protected exportData(): void {
     const data = this.shell.exportJson();
@@ -181,8 +186,11 @@ export class App {
     URL.revokeObjectURL(url);
   }
 
-  protected clear(): void {
-    if (confirm('Apagar todos os títulos e rolês salvos neste navegador?')) {
+  protected async clear(): Promise<void> {
+    const confirmed = await this.confirmDialog.confirm(
+      'Apagar todos os títulos e rolês salvos neste navegador?',
+    );
+    if (confirmed) {
       this.shell.clearAll();
     }
   }

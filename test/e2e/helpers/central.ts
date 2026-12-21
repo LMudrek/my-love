@@ -25,7 +25,7 @@ export async function createCentral(
 
 /**
  * Entra na central com o código pela UI. Se o contexto tiver dados locais,
- * o app pede confirmação (confirm) — registre acceptNextDialog/dismissNextDialog
+ * o app pede confirmação (diálogo próprio, T19) — registre acceptNextDialog/dismissNextDialog
  * ANTES de chamar, ou o diálogo é auto-descartado e o join não acontece.
  */
 export async function joinCentral(

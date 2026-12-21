@@ -1,10 +1,11 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { PersonId } from '../../domain/catalog/person';
-import { isValidInviteCode, normalizeInviteCode } from '../../domain/couple/invite-code';
-import { classifyJoinFailure, isJoinFailure } from '../../domain/sync/join-flow';
-import { parseImport } from '../../domain/sync/validation';
-import { CoupleFacade } from '../../presentation/couple/couple.facade';
+import { PersonId } from '@domain/catalog/person';
+import { isValidInviteCode, normalizeInviteCode } from '@domain/couple/invite-code';
+import { classifyJoinFailure, isJoinFailure } from '@domain/sync/join-flow';
+import { parseImport } from '@domain/sync/validation';
+import { ConfirmDialogService } from '@presentation/shared/confirm-dialog/confirm-dialog.service';
+import { CoupleFacade } from './couple.facade';
 
 /**
  * Nossa central — criar ou entrar com código de convite.
@@ -20,9 +21,9 @@ import { CoupleFacade } from '../../presentation/couple/couple.facade';
       <section class="couple" aria-labelledby="couple-heading">
         <h2 id="couple-heading">Nossa central</h2>
 
-        @if (facade.mode() === 'cloud' && facade.session()) {
+        @if (facade.mode() === 'cloud' && facade.session(); as session) {
           <p class="status">
-            Conectado à central · código <strong>{{ facade.session()!.code }}</strong>
+            Conectado à central · código <strong>{{ session.code }}</strong>
             · {{ facade.statusText() }}
           </p>
           <p class="hint">Compartilhe o código com o outro — só vocês dois veem esta central.</p>
@@ -81,6 +82,12 @@ import { CoupleFacade } from '../../presentation/couple/couple.facade';
               Entrar com código
             </button>
           </form>
+          @if (code().length > 0 && !codeValid()) {
+            <p class="hint">
+              O código tem 8 letras/números, sem 0, O, 1 ou I (códigos antigos de 6 ainda
+              valem).
+            </p>
+          }
           <label class="import">
             Migrar dados antigos (JSON exportado do MVP 1)
             <input type="file" accept="application/json" (change)="importFile($event)" />
@@ -182,6 +189,7 @@ import { CoupleFacade } from '../../presentation/couple/couple.facade';
 })
 export class CoupleComponent {
   protected readonly facade = inject(CoupleFacade);
+  private readonly confirmDialog = inject(ConfirmDialogService);
 
   protected readonly person = signal<PersonId>('leonardo');
   protected readonly code = signal('');
@@ -215,13 +223,11 @@ export class CoupleComponent {
     }
     // B7: entrar numa central mistura os dados locais com a central nova —
     // avisa antes, para não ser surpresa.
-    if (
-      this.facade.hasLocalData() &&
-      !confirm(
+    if (this.facade.hasLocalData()) {
+      const confirmed = await this.confirmDialog.confirm(
         'Você já tem títulos e rolês neste aparelho. Eles serão enviados para esta central. Continuar?',
-      )
-    ) {
-      return;
+      );
+      if (!confirmed) return;
     }
     this.busy.set(true);
     this.error.set('');
@@ -257,8 +263,11 @@ export class CoupleComponent {
     }
   }
 
-  protected leave(): void {
-    if (confirm('Sair da central? Os dados continuam neste aparelho, só param de sincronizar.')) {
+  protected async leave(): Promise<void> {
+    const confirmed = await this.confirmDialog.confirm(
+      'Sair da central? Os dados continuam neste aparelho, só param de sincronizar.',
+    );
+    if (confirmed) {
       this.facade.leave();
     }
   }
