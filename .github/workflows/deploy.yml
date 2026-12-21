@@ -90,4 +90,5 @@ jobs:
           url="https://central-do-casal-api.leoonardomudrek.workers.dev/api/health"
           body="$(curl -fsS --max-time 30 "$url")"
           echo "GET $url -> $body"
-          test "$body" = '{"ok":true}'
+          echo "$body" | grep -q '"ok":true'
+          echo "$body" | grep -q '"d1":"ok"'

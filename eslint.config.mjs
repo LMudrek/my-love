@@ -235,7 +235,8 @@ export default tseslint.config(
     extends: [...tseslint.configs.recommended],
     rules: {
       ...safetyRules,
-      'no-console': ['warn', { allow: ['error', 'warn'] }],
+      // console.log É o log estruturado (Workers Logs) — produto, não debug.
+      'no-console': ['warn', { allow: ['error', 'warn', 'log'] }],
       'no-restricted-imports': [
         'error',
         {

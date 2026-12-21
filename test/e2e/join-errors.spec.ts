@@ -2,7 +2,10 @@ import { test, expect } from '@playwright/test';
 
 /** Código aleatório válido (8 caracteres do alfabeto sem 0/O/1/I). */
 function randomCode(): string {
-  const charset = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  // Mesmo alfabeto do app (sem 0/O/1/I/L): código com L é inválido
+  // na UI e o botão nem habilita — flake real visto no CI da fase
+  // Observability (código sorteado com L, timeout de 30 s no clique).
+  const charset = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   let code = '';
   for (let i = 0; i < 8; i++) {
     code += charset[Math.floor(Math.random() * charset.length)];

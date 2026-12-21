@@ -1,1 +1,28 @@
-{"$schema":"https://developers.cloudflare.com/schemas/wrangler.jsonc","compatibility_date":"2026-12-04","d1_databases":[{"binding":"DB","database_id":"8af15f7f-7a0f-4dfb-b278-4f7d7b60baf1","database_name":"central-do-casal"}],"main":"src/index.ts","name":"central-do-casal-api"}
+{
+  "$schema": "https://developers.cloudflare.com/schemas/wrangler.jsonc",
+  "name": "central-do-casal-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-04",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "central-do-casal",
+      "database_id": "8af15f7f-7a0f-4dfb-b278-4f7d7b60baf1"
+    }
+  ],
+  // Observability (fase Observability): logs + traces nativos da
+  // Cloudflare, amostragem 100% (volume do casal é <1% da quota free
+  // de 0,5 GB/dia; retenção máx. 7 dias no free). Query string
+  // redigida nos logs de invocação.
+  "observability": {
+    "redact_query_string": true,
+    "logs": { "enabled": true, "head_sampling_rate": 1 },
+    "traces": { "enabled": true, "head_sampling_rate": 1 }
+  },
+  // Métricas (Analytics Engine): 1 data point por request, retenção
+  // de 3 meses, quota free de 100 mil pontos/dia.
+  "analytics_engine_datasets": [
+    { "binding": "METRICS", "dataset": "central_do_casal" }
+  ],
+  "version_metadata": { "binding": "CF_VERSION_METADATA" }
+}

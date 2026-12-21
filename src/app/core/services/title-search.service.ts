@@ -1,5 +1,6 @@
 import { inject, Injectable } from '@angular/core';
-import { Observable, of } from 'rxjs';
+import { catchError, Observable, of, throwError } from 'rxjs';
+import { TelemetryService } from '../observability/telemetry.service';
 import { TitleSearchResult } from '../models';
 import { TitleProvider } from '../providers/title-provider';
 import { TvMazeProvider } from '../providers/tvmaze.provider';
@@ -14,6 +15,7 @@ import { TvMazeProvider } from '../providers/tvmaze.provider';
 @Injectable({ providedIn: 'root' })
 export class TitleSearchService {
   private readonly tvMaze = inject(TvMazeProvider);
+  private readonly telemetry = inject(TelemetryService);
 
   // Para ligar o TMDB: injetar TmdbProvider com a chave de
   // src/environments/environment.ts e incluí-lo aqui, antes do TVMaze.
@@ -28,9 +30,18 @@ export class TitleSearchService {
       kind === 'todos' ? true : (p.kinds as readonly string[]).includes(kind),
     );
     if (!provider) return of([]);
-    // Sem catchError de propósito: o erro propaga para o componente
-    // (role="alert", REQ-13). A busca externa atual (TVMaze) só cobre
-    // séries: filmes voltam vazios e a UI orienta o cadastro manual.
-    return provider.search(q);
+    // O erro propaga para o componente (role="alert", REQ-13); o
+    // catchError aqui só registra a telemetria e relança — a busca
+    // externa atual (TVMaze) só cobre séries: filmes voltam vazios e a
+    // UI orienta o cadastro manual.
+    return provider.search(q).pipe(
+      catchError((err: unknown) => {
+        this.telemetry.record(
+          'search_failed',
+          err instanceof Error ? err.message : 'busca externa falhou',
+        );
+        return throwError(() => err);
+      }),
+    );
   }
 }

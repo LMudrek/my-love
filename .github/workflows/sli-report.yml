@@ -1,0 +1,40 @@
+# Relatório SLI semanal — Central do Casal (fase Observability)
+#
+# Toda segunda-feira, calcula o SLI do sintético de produção nos
+# últimos 7 dias contra o SLO de 99% (OBSERVABILITY.md) e publica no
+# summary do job. Fora do error budget = job vermelho (alerta).
+name: Relatório SLI semanal
+
+on:
+  schedule:
+    - cron: '23 12 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: sli-report
+  cancel-in-progress: false
+
+jobs:
+  sli:
+    name: SLI do sintético vs SLO (7 dias)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Configurar Node 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+
+      - name: Calcular SLI e publicar no summary
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api "repos/${{ github.repository }}/actions/workflows/synthetic.yml/runs?per_page=100" \
+            | node scripts/observability/sli-report.mjs | tee -a "$GITHUB_STEP_SUMMARY"
