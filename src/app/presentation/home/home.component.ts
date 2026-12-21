@@ -18,7 +18,6 @@ export type HomeTab = 'titles' | 'roles' | 'agenda' | 'wedding' | 'trips' | 'wis
   imports: [AgendaCardComponent, EmptyStateComponent],
   template: `
     <section aria-labelledby="home-heading">
-      <p class="eyebrow">Início</p>
       <h2 id="home-heading">Olá, Júlia &amp; Leo</h2>
       <p class="today">{{ facade.todayLong() }}</p>
       <p class="purpose">
@@ -105,14 +104,6 @@ export type HomeTab = 'titles' | 'roles' | 'agenda' | 'wedding' | 'trips' | 'wis
   `,
   styles: [
     `
-      .eyebrow {
-        margin: 8px 0 4px;
-        color: var(--gold-ink);
-        font-size: 14px;
-        font-weight: 600;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-      }
       h2 {
         font-size: 36px;
         margin: 0 0 4px;
@@ -127,7 +118,7 @@ export type HomeTab = 'titles' | 'roles' | 'agenda' | 'wedding' | 'trips' | 'wis
         justify-content: space-between;
         align-items: center;
         gap: 16px;
-        border-left: 3px solid var(--gold);
+        border: 1px solid var(--beige); border-radius: 8px;
         background: var(--warm-white);
         padding: 18px;
         margin-bottom: 16px;
@@ -144,11 +135,12 @@ export type HomeTab = 'titles' | 'roles' | 'agenda' | 'wedding' | 'trips' | 'wis
         flex: 0 0 auto;
         min-height: 48px;
         padding: 10px 18px;
-        border: 1.5px solid var(--gold-ink);
+        border: 1.5px solid var(--gold);
         border-radius: 999px;
-        background: var(--gold-ink);
-        color: var(--warm-white);
+        background: var(--gold);
+        color: var(--navy);
         font: inherit;
+        font-size: 19px;
         font-weight: 700;
         cursor: pointer;
       }
@@ -157,7 +149,7 @@ export type HomeTab = 'titles' | 'roles' | 'agenda' | 'wedding' | 'trips' | 'wis
         margin-top: 8px;
         border: 0;
         background: none;
-        color: var(--gold-ink);
+        color: var(--navy);
         font: inherit;
         font-weight: 700;
         text-decoration: underline;
@@ -183,7 +175,7 @@ export type HomeTab = 'titles' | 'roles' | 'agenda' | 'wedding' | 'trips' | 'wis
         letter-spacing: 0.08em;
         text-transform: uppercase;
         font-size: 14px;
-        color: var(--gold-ink);
+        color: var(--navy);
         margin: 0 0 8px;
       }
       .countries-count {
@@ -216,12 +208,12 @@ export type HomeTab = 'titles' | 'roles' | 'agenda' | 'wedding' | 'trips' | 'wis
         min-height: 44px;
       }
       .summary-card:hover {
-        border-color: var(--gold-ink);
+        border-color: var(--navy);
       }
       .summary-label {
         font-size: 15px;
         font-weight: 700;
-        color: var(--gold-ink);
+        color: var(--navy);
       }
       .summary-value {
         font-family: 'Cormorant Garamond', serif;
@@ -236,7 +228,7 @@ export type HomeTab = 'titles' | 'roles' | 'agenda' | 'wedding' | 'trips' | 'wis
       }
       .list-title {
         font-size: 26px;
-        color: var(--gold-ink);
+        color: var(--navy);
         border-bottom: 1px solid var(--beige);
         padding-bottom: 6px;
         margin-top: 28px;

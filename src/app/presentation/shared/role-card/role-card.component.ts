@@ -72,7 +72,7 @@ import { RoleItem, RoleStatus } from '@domain/catalog/role';
         position: relative;
       }
       .card.together {
-        border: 2px solid var(--gold-ink);
+        border: 2px solid var(--gold);
       }
       .card::before,
       .card::after {
@@ -80,7 +80,7 @@ import { RoleItem, RoleStatus } from '@domain/catalog/role';
         position: absolute;
         width: 10px;
         height: 10px;
-        border-color: var(--gold-ink);
+        border-color: var(--navy);
         border-style: solid;
       }
       .card::before {
@@ -128,11 +128,12 @@ import { RoleItem, RoleStatus } from '@domain/catalog/role';
         color: var(--warm-white);
       }
       .want.julia {
-        border-color: var(--gold-ink);
-        color: var(--gold-ink);
+        border-color: var(--navy);
+        color: var(--navy);
       }
       .want.julia.on {
-        background: var(--gold-ink);
+        background: var(--navy);
+        border-color: var(--gold);
         color: var(--warm-white);
       }
       .status-row {

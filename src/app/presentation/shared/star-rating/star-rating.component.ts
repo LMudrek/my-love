@@ -39,7 +39,7 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
         padding: 0;
       }
       .star.filled {
-        color: var(--gold-ink);
+        color: var(--gold);
       }
       .star:focus-visible {
         outline: 2px solid var(--navy);

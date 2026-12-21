@@ -27,8 +27,8 @@ import { ExpenseItem, WHO_LABELS } from '@domain/modules/finance';
       .meta, .money { color: var(--blue-ink); margin: 0 0 8px; font-size: 15px; }
       .money { color: var(--navy); }
       .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-      .status { min-height: 44px; padding: 8px 16px; border-radius: 999px; border: 1.5px solid var(--gold-ink); background: transparent; color: var(--gold-ink); font-family: 'EB Garamond', serif; font-style: italic; font-size: 16px; cursor: pointer; }
-      .link { background: none; border: none; color: var(--gold-ink); cursor: pointer; min-height: 44px; padding: 0 8px; font: inherit; font-size: 15px; text-decoration: underline; }
+      .status { min-height: 44px; padding: 8px 16px; border-radius: 999px; border: 1.5px solid var(--gold); background: transparent; color: var(--navy); font-family: 'EB Garamond', serif; font-style: italic; font-size: 16px; cursor: pointer; }
+      .link { background: none; border: none; color: var(--navy); cursor: pointer; min-height: 44px; padding: 0 8px; font: inherit; font-size: 15px; text-decoration: underline; }
 `],
 })
 export class ExpenseCardComponent {

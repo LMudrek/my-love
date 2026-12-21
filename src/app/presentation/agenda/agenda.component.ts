@@ -28,10 +28,8 @@ import {
     <section aria-labelledby="agenda-heading">
       <app-module-header
         headingId="agenda-heading"
-        eyebrow="Juntos"
         title="Agenda"
         purpose="Veja os compromissos dos dois mês a mês, sem perder aniversários e datas importantes."
-        nextStep="adicione o próximo compromisso com nome e data."
       />
       @if (feedback()) {
         <p class="feedback" role="status">{{ feedback() }}</p>
@@ -138,7 +136,7 @@ import {
   `,
   styles: [
     `
-      .feedback { border-left: 3px solid var(--gold); background: var(--warm-white); color: var(--navy); padding: 12px 16px; margin: 0 0 16px; }
+      .feedback { border: 1px solid var(--beige); border-radius: 8px; background: var(--warm-white); color: var(--navy); padding: 12px 16px; margin: 0 0 16px; }
 
       h2 {
         font-size: 30px;
@@ -171,9 +169,9 @@ import {
         min-width: 44px;
         min-height: 44px;
         border-radius: 999px;
-        border: 1.5px solid var(--gold-ink);
-        background: var(--gold-ink);
-        color: var(--warm-white);
+        border: 1.5px solid var(--gold);
+        background: var(--gold);
+        color: var(--navy);
         font-size: 22px;
         cursor: pointer;
       }
@@ -202,7 +200,7 @@ import {
         font-weight: 700;
       }
       td.today {
-        outline: 2px solid var(--gold-ink);
+        outline: 2px solid var(--navy);
         outline-offset: -2px;
       }
       .form {
@@ -247,17 +245,18 @@ import {
         min-height: 44px;
         padding: 10px 20px;
         border-radius: 999px;
-        border: 1.5px solid var(--gold-ink);
-        background: var(--gold-ink);
-        color: var(--warm-white);
+        border: 1.5px solid var(--gold);
+        background: var(--gold);
+        color: var(--navy);
         font-family: 'EB Garamond', serif;
         font-style: italic;
-        font-size: 17px;
+        font-size: 19px;
+        font-weight: 700;
         cursor: pointer;
       }
       .primary:hover:not(:disabled) {
-        background: var(--gold-ink);
-        color: var(--warm-white);
+        background: var(--gold);
+        color: var(--navy);
       }
       .primary:disabled {
         opacity: 0.5;
@@ -276,7 +275,7 @@ import {
         font-size: 20px;
         text-transform: uppercase;
         letter-spacing: 0.12em;
-        color: var(--gold-ink);
+        color: var(--navy);
         border-bottom: 1px solid var(--beige);
         padding-bottom: 6px;
         margin-top: 24px;
@@ -289,7 +288,7 @@ import {
       .link {
         background: none;
         border: none;
-        color: var(--gold-ink);
+        color: var(--navy);
         text-decoration: underline;
         cursor: pointer;
         font: inherit;

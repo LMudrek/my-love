@@ -87,9 +87,9 @@ import { VendorItem, VENDOR_STATUS_LABELS, vendorRemaining } from '@domain/modul
         min-height: 44px;
         padding: 8px 16px;
         border-radius: 999px;
-        border: 1.5px solid var(--gold-ink);
+        border: 1.5px solid var(--gold);
         background: transparent;
-        color: var(--gold-ink);
+        color: var(--navy);
         font-family: 'EB Garamond', serif;
         font-style: italic;
         font-size: 16px;
@@ -98,7 +98,7 @@ import { VendorItem, VENDOR_STATUS_LABELS, vendorRemaining } from '@domain/modul
       .link {
         background: none;
         border: none;
-        color: var(--gold-ink);
+        color: var(--navy);
         cursor: pointer;
         min-height: 44px;
         padding: 0 8px;

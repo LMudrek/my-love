@@ -15,10 +15,8 @@ import { RoleCardComponent } from '@presentation/shared/role-card/role-card.comp
     <section aria-labelledby="roles-heading">
       <app-module-header
         headingId="roles-heading"
-        eyebrow="Juntos"
         title="Rolês"
         purpose="Transformem ideias de passeio em planos que os dois querem fazer."
-        nextStep="adicione uma ideia e marquem quem quer ir."
       />
       @if (feedback()) {
         <p class="feedback" role="status">{{ feedback() }}</p>
@@ -97,7 +95,7 @@ import { RoleCardComponent } from '@presentation/shared/role-card/role-card.comp
   `,
   styles: [
     `
-      .feedback { border-left: 3px solid var(--gold); background: var(--warm-white); color: var(--navy); padding: 12px 16px; margin: 0 0 16px; }
+      .feedback { border: 1px solid var(--beige); border-radius: 8px; background: var(--warm-white); color: var(--navy); padding: 12px 16px; margin: 0 0 16px; }
 
       h2 {
         font-size: 30px;
@@ -144,17 +142,18 @@ import { RoleCardComponent } from '@presentation/shared/role-card/role-card.comp
         min-height: 44px;
         padding: 10px 20px;
         border-radius: 999px;
-        border: 1.5px solid var(--gold-ink);
-        background: var(--gold-ink);
-        color: var(--warm-white);
+        border: 1.5px solid var(--gold);
+        background: var(--gold);
+        color: var(--navy);
         font-family: 'EB Garamond', serif;
         font-style: italic;
-        font-size: 17px;
+        font-size: 19px;
+        font-weight: 700;
         cursor: pointer;
       }
       .primary:hover:not(:disabled) {
-        background: var(--gold-ink);
-        color: var(--warm-white);
+        background: var(--gold);
+        color: var(--navy);
       }
       .primary:disabled {
         opacity: 0.5;
@@ -173,7 +172,7 @@ import { RoleCardComponent } from '@presentation/shared/role-card/role-card.comp
         font-size: 20px;
         text-transform: uppercase;
         letter-spacing: 0.12em;
-        color: var(--gold-ink);
+        color: var(--navy);
         border-bottom: 1px solid var(--beige);
         padding-bottom: 6px;
       }
@@ -189,7 +188,7 @@ import { RoleCardComponent } from '@presentation/shared/role-card/role-card.comp
       .link {
         background: none;
         border: none;
-        color: var(--gold-ink);
+        color: var(--navy);
         text-decoration: underline;
         cursor: pointer;
         font: inherit;

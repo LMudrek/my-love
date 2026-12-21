@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { isTogether, PEOPLE, PersonId } from '@domain/catalog/person';
+import { isTogether, PersonId } from '@domain/catalog/person';
 import { TitleItem, TitleStatus } from '@domain/catalog/title';
 import { StarRatingComponent } from '@presentation/shared/star-rating/star-rating.component';
 
@@ -81,7 +81,7 @@ import { StarRatingComponent } from '@presentation/shared/star-rating/star-ratin
         @if (item().status === 'assistido') {
           <div class="ratings">
             <div>
-              <span class="rating-label" [style.color]="people.leonardo.color">Nota do Leo</span>
+              <span class="rating-label leo">Nota do Leo</span>
               <app-star-rating
                 [value]="item().ratingLeonardo"
                 label="Nota do Leonardo"
@@ -89,7 +89,7 @@ import { StarRatingComponent } from '@presentation/shared/star-rating/star-ratin
               />
             </div>
             <div>
-              <span class="rating-label" [style.color]="people.julia.color">Nota da Júlia</span>
+              <span class="rating-label julia">Nota da Júlia</span>
               <app-star-rating
                 [value]="item().ratingJulia"
                 label="Nota da Júlia"
@@ -113,7 +113,7 @@ import { StarRatingComponent } from '@presentation/shared/star-rating/star-ratin
         position: relative;
       }
       .card.together {
-        border: 2px solid var(--gold-ink);
+        border: 2px solid var(--gold);
       }
       .card::before,
       .card::after {
@@ -121,7 +121,7 @@ import { StarRatingComponent } from '@presentation/shared/star-rating/star-ratin
         position: absolute;
         width: 10px;
         height: 10px;
-        border-color: var(--gold-ink);
+        border-color: var(--navy);
         border-style: solid;
       }
       .card::before {
@@ -205,11 +205,12 @@ import { StarRatingComponent } from '@presentation/shared/star-rating/star-ratin
         color: var(--warm-white);
       }
       .want.julia {
-        border-color: var(--gold-ink);
-        color: var(--gold-ink);
+        border-color: var(--navy);
+        color: var(--navy);
       }
       .want.julia.on {
-        background: var(--gold-ink);
+        background: var(--navy);
+        border-color: var(--gold);
         color: var(--warm-white);
       }
       .status-row {
@@ -241,7 +242,18 @@ import { StarRatingComponent } from '@presentation/shared/star-rating/star-ratin
         border-top: 1px solid var(--beige);
       }
       .rating-label {
-        font-size: 14px;
+        color: var(--navy);
+        font-size: 15px;
+        font-weight: 600;
+        text-decoration: underline;
+        text-decoration-thickness: 3px;
+        text-underline-offset: 4px;
+      }
+      .rating-label.leo {
+        text-decoration-color: var(--navy);
+      }
+      .rating-label.julia {
+        text-decoration-color: var(--gold);
       }
       @media (max-width: 520px) {
         .card {
@@ -264,7 +276,6 @@ export class TitleCardComponent {
   readonly whereToWatchChange = output<string>();
   readonly remove = output<void>();
 
-  protected readonly people = PEOPLE;
   protected readonly leoWants = computed(() => this.item().wantedBy.includes('leonardo'));
   protected readonly juliaWants = computed(() => this.item().wantedBy.includes('julia'));
   protected readonly isTogether = computed(() => isTogether(this.item().wantedBy));

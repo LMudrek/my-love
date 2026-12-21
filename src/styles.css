@@ -1,7 +1,8 @@
 /* Central do Casal — identidade editorial do mood board to-my-love.
-   O dourado decorativo original (#a9852f) fica para filetes e marcas;
-   texto e controles usam --gold-ink (#7c6118), que passa de 4,5:1 no
-   creme e no branco quente. Azul de apoio também escureceu para AA. */
+   O dourado é o tom original aprovado (#a9852f) e não muda: ele entra
+   como preenchimento, borda e marca. Texto pequeno sobre creme é
+   marinho ou azul; texto sobre dourado é marinho grande e negrito
+   (3,37:1, AA para texto grande). */
 :root {
   --navy: #1b3a5c;
   --blue: #315f86;
@@ -9,7 +10,6 @@
   --cream: #f6f1e4;
   --warm-white: #fffdf7;
   --gold: #a9852f;
-  --gold-ink: #7c6118;
   --beige: #c9c0a6;
   --beige-strong: #9a8f72;
   --danger: #8c2f1b;

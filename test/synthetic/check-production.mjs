@@ -50,7 +50,7 @@ async function checkOnce(browser, attempt) {
       .waitFor({ state: 'visible', timeout: 15_000 })
       .catch(() => problems.push('heading "Vamos fazer juntos" não ficou visível'));
     for (const label of ['Juntos', 'Vida a dois', 'Dinheiro']) {
-      const visible = await page.getByText(label, { exact: true }).isVisible().catch(() => false);
+      const visible = await page.locator('nav.tabs').getByText(label, { exact: true }).isVisible().catch(() => false);
       if (!visible) problems.push(`grupo de navegação "${label}" não visível`);
     }
     const guideVisible = await page

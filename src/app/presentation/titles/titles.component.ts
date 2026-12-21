@@ -20,10 +20,8 @@ import { TitleCardComponent } from '@presentation/shared/title-card/title-card.c
     <section aria-labelledby="titles-heading">
       <app-module-header
         headingId="titles-heading"
-        eyebrow="Juntos"
         title="Filmes e séries"
         purpose="Guardem o que cada um quer ver e descubram o que os dois querem ver juntos."
-        nextStep="busque uma série ou adicione um filme manual e marque quem quer ver."
       />
       @if (feedback()) {
         <p class="feedback" role="status">{{ feedback() }}</p>
@@ -160,7 +158,7 @@ import { TitleCardComponent } from '@presentation/shared/title-card/title-card.c
   `,
   styles: [
     `
-      .feedback { border-left: 3px solid var(--gold); background: var(--warm-white); color: var(--navy); padding: 12px 16px; margin: 0 0 16px; }
+      .feedback { border: 1px solid var(--beige); border-radius: 8px; background: var(--warm-white); color: var(--navy); padding: 12px 16px; margin: 0 0 16px; }
 
       h2 {
         font-size: 30px;
@@ -205,18 +203,19 @@ import { TitleCardComponent } from '@presentation/shared/title-card/title-card.c
         min-height: 44px;
         padding: 10px 20px;
         border-radius: 999px;
-        border: 1.5px solid var(--gold-ink);
-        background: var(--gold-ink);
-        color: var(--warm-white);
+        border: 1.5px solid var(--gold);
+        background: var(--gold);
+        color: var(--navy);
         font-family: 'EB Garamond', serif;
         font-style: italic;
-        font-size: 17px;
+        font-size: 19px;
+        font-weight: 700;
         cursor: pointer;
         white-space: nowrap;
       }
       .primary:hover:not(:disabled) {
-        background: var(--gold-ink);
-        color: var(--warm-white);
+        background: var(--gold);
+        color: var(--navy);
       }
       .primary:disabled {
         opacity: 0.5;
@@ -233,7 +232,7 @@ import { TitleCardComponent } from '@presentation/shared/title-card/title-card.c
         background: var(--warm-white);
       }
       .state.error {
-        border-color: var(--gold-ink);
+        border-color: var(--navy);
       }
       .results {
         list-style: none;
@@ -299,7 +298,7 @@ import { TitleCardComponent } from '@presentation/shared/title-card/title-card.c
         font-size: 20px;
         text-transform: uppercase;
         letter-spacing: 0.12em;
-        color: var(--gold-ink);
+        color: var(--navy);
         border-bottom: 1px solid var(--beige);
         padding-bottom: 6px;
       }
@@ -315,7 +314,7 @@ import { TitleCardComponent } from '@presentation/shared/title-card/title-card.c
       .link {
         background: none;
         border: none;
-        color: var(--gold-ink);
+        color: var(--navy);
         text-decoration: underline;
         cursor: pointer;
         font: inherit;

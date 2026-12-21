@@ -18,7 +18,7 @@ test('Cada módulo explica para que serve e ensina a primeira ação', async ({ 
     await page.getByRole('button', { name: tab, exact: true }).click();
     await expect(page.getByText(new RegExp(purpose))).toBeVisible();
     await expect(page.getByText(empty, { exact: true })).toBeVisible();
-    await expect(page.getByText(/Próximo passo:/)).toBeVisible();
+    await expect(page.getByText(/Próximo passo:/)).toHaveCount(0);
   }
 });
 

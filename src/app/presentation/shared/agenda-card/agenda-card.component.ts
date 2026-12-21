@@ -54,7 +54,7 @@ import { AgendaEvent, AGENDA_TYPE_LABELS, formatDateBR } from '@domain/modules/a
       .link {
         background: none;
         border: none;
-        color: var(--gold-ink);
+        color: var(--navy);
         cursor: pointer;
         min-height: 44px;
         padding: 0 8px;
