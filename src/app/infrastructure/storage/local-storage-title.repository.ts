@@ -1,5 +1,5 @@
 import { TitleRepository } from '../../domain/ports/title-repository.port';
-import { SyncState } from '../../domain/sync/merge';
+import { emptySyncState, SyncState } from '../../domain/sync/merge';
 import { parseStoredState } from '../../domain/sync/validation';
 import { browserStorage, StorageLike } from './storage-like';
 
@@ -18,7 +18,7 @@ export class LocalStorageTitleRepository implements TitleRepository {
     try {
       return parseStoredState(this.storage?.getItem(STATE_STORAGE_KEY) ?? null);
     } catch {
-      return { titles: [], roles: [], deleted: [] };
+      return emptySyncState();
     }
   }
 

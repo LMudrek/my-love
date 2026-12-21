@@ -47,13 +47,11 @@ import {
 } from './rate-limit';
 import { corsHeaders } from './cors';
 import {
-  MAX_DELETED,
-  MAX_ROLES,
+  COLLECTION_LIMITS,
   MAX_SYNC_BODY_BYTES,
-  MAX_TITLES,
+  MODULE_AREAS,
+  SANITIZERS,
   sanitizeDeleted,
-  sanitizeRole,
-  sanitizeTitle,
 } from './validation';
 import {
   INVITE_CODE_TTL_MS,
@@ -87,12 +85,56 @@ interface SyncItem {
   wantedAt?: Record<string, number>;
   ratingLeonardo?: number;
   ratingJulia?: number;
+  fieldAt?: Record<string, number>;
   [key: string]: unknown;
 }
+interface Tombstone {
+  id: string;
+  kind: string;
+  deletedAt: number;
+}
+/** SyncStateV2 (F3): títulos/rolês intocados + coleções dos módulos. */
 interface SyncState {
   titles: SyncItem[];
   roles: SyncItem[];
-  deleted: { id: string; kind: 'title' | 'role'; deletedAt: number }[];
+  agenda: SyncItem[];
+  wedding: SyncItem[];
+  vendors: SyncItem[];
+  trips: SyncItem[];
+  incomes: SyncItem[];
+  expenses: SyncItem[];
+  wishes: SyncItem[];
+  market: SyncItem[];
+  deleted: Tombstone[];
+}
+const COLLECTION_KEYS = [
+  'titles',
+  'roles',
+  'agenda',
+  'wedding',
+  'vendors',
+  'trips',
+  'incomes',
+  'expenses',
+  'wishes',
+  'market',
+] as const;
+type CollectionKey = (typeof COLLECTION_KEYS)[number];
+
+function emptySyncState(): SyncState {
+  return {
+    titles: [],
+    roles: [],
+    agenda: [],
+    wedding: [],
+    vendors: [],
+    trips: [],
+    incomes: [],
+    expenses: [],
+    wishes: [],
+    market: [],
+    deleted: [],
+  };
 }
 
 function json(data: unknown, status = 200): Response {
@@ -121,22 +163,25 @@ function stamp(item: SyncItem): number {
   return item.updatedAt ?? item.createdAt;
 }
 
-/** Merge por id, respeitando tombstones — e por campo (B6), espelho de
- *  sync-logic.ts no front. Ver o comentário lá para as regras; resumo:
- *  escalares last-write-wins, `wantedBy` por pessoa via `wantedAt`,
- *  notas por pessoa preservadas, ordem local mantida (B11). */
+/** Merge por id, respeitando tombstones — e por campo (B6 + fieldAt
+ *  F3), espelho de domain/sync/merge.ts no front. Ver o comentário lá
+ *  para as regras; resumo: escalares last-write-wins, campo com
+ *  `fieldAt` nos dois lados decide pelo carimbo do campo, `wantedBy`
+ *  por pessoa via `wantedAt` (só títulos/rolês), notas por pessoa
+ *  preservadas, ordem local mantida (B11). */
 function mergeStates(local: SyncState, remote: SyncState): SyncState {
-  const deletedById = new Map<string, number>();
+  const deletedById = new Map<string, Tombstone>();
   for (const d of [...local.deleted, ...remote.deleted]) {
-    deletedById.set(d.id, Math.max(deletedById.get(d.id) ?? 0, d.deletedAt));
+    const prev = deletedById.get(d.id);
+    if (!prev || d.deletedAt > prev.deletedAt) deletedById.set(d.id, d);
   }
-  const mergeItems = (a: SyncItem[], b: SyncItem[]): SyncItem[] => {
+  const mergeItems = (a: SyncItem[], b: SyncItem[], withWanted: boolean): SyncItem[] => {
     const byId = new Map<string, SyncItem>();
     for (const item of [...a, ...b]) {
       const tomb = deletedById.get(item.id);
-      if (tomb !== undefined && tomb >= stamp(item)) continue;
+      if (tomb !== undefined && tomb.deletedAt >= stamp(item)) continue;
       const prev = byId.get(item.id);
-      byId.set(item.id, prev ? mergeItemFields(prev, item) : item);
+      byId.set(item.id, prev ? mergeItemFields(prev, item, withWanted) : item);
     }
     const ordered: SyncItem[] = [];
     const seen = new Set<string>();
@@ -149,18 +194,15 @@ function mergeStates(local: SyncState, remote: SyncState): SyncState {
     }
     return ordered;
   };
-  const titles = mergeItems(local.titles, remote.titles);
-  const roles = mergeItems(local.roles, remote.roles);
-  const kept = new Set([...titles.map((t) => t.id), ...roles.map((r) => r.id)]);
-  const deleted = [...deletedById.entries()]
-    .filter(([id]) => !kept.has(id))
-    .map(([id, deletedAt]) => ({
-      id,
-      kind: (local.deleted.find((d) => d.id === id) ??
-        remote.deleted.find((d) => d.id === id))!.kind,
-      deletedAt,
-    }));
-  return { titles, roles, deleted };
+  const result = emptySyncState();
+  const kept = new Set<string>();
+  for (const key of COLLECTION_KEYS) {
+    const merged = mergeItems(local[key], remote[key], key === 'titles' || key === 'roles');
+    result[key] = merged;
+    for (const item of merged) kept.add(item.id);
+  }
+  result.deleted = [...deletedById.values()].filter((d) => !kept.has(d.id));
+  return result;
 }
 
 function wantedStamp(item: SyncItem, person: string): number {
@@ -190,7 +232,16 @@ function mergeWanted(
   return { wantedBy, wantedAt };
 }
 
-function mergeItemFields(a: SyncItem, b: SyncItem): SyncItem {
+const STRUCTURAL_KEYS = new Set([
+  'id',
+  'createdAt',
+  'updatedAt',
+  'fieldAt',
+  'wantedBy',
+  'wantedAt',
+]);
+
+function mergeItemFields(a: SyncItem, b: SyncItem, withWanted: boolean): SyncItem {
   const aStamp = stamp(a);
   const bStamp = stamp(b);
   const newer = bStamp >= aStamp ? b : a;
@@ -202,80 +253,179 @@ function mergeItemFields(a: SyncItem, b: SyncItem): SyncItem {
     if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
     if (value !== undefined) merged[key] = value;
   }
-  for (const field of ['ratingLeonardo', 'ratingJulia'] as const) {
-    const av = a[field];
-    const bv = b[field];
-    if (av !== undefined && bv !== undefined) {
-      merged[field] = bStamp >= aStamp ? bv : av;
-    } else if (av !== undefined) {
-      merged[field] = av;
-    } else if (bv !== undefined) {
-      merged[field] = bv;
+  // fieldAt (módulos novos): espelho exato do front, inclusive o
+  // desempate determinístico por JSON em empate de carimbo.
+  const aFieldAt = a.fieldAt ?? {};
+  const bFieldAt = b.fieldAt ?? {};
+  const fieldKeys = new Set([...Object.keys(aFieldAt), ...Object.keys(bFieldAt)]);
+  if (fieldKeys.size > 0) {
+    const mergedFieldAt: Record<string, number> = {};
+    for (const key of fieldKeys) {
+      if (STRUCTURAL_KEYS.has(key)) continue;
+      const sa = aFieldAt[key];
+      const sb = bFieldAt[key];
+      if (sa !== undefined && sb !== undefined) {
+        mergedFieldAt[key] = Math.max(sa, sb);
+        const av = a[key];
+        const bv = b[key];
+        let winner: unknown;
+        if (sa > sb) winner = av;
+        else if (sb > sa) winner = bv;
+        else winner = JSON.stringify(av) >= JSON.stringify(bv) ? av : bv;
+        if (winner !== undefined) merged[key] = winner;
+      } else if (sa !== undefined) {
+        mergedFieldAt[key] = sa;
+      } else if (sb !== undefined) {
+        mergedFieldAt[key] = sb;
+      }
     }
+    merged.fieldAt = Object.keys(mergedFieldAt).length > 0 ? mergedFieldAt : undefined;
   }
-  const { wantedBy, wantedAt } = mergeWanted(a, b);
-  merged.wantedBy = wantedBy;
-  merged.wantedAt = Object.keys(wantedAt).length > 0 ? wantedAt : undefined;
+  if (withWanted) {
+    for (const field of ['ratingLeonardo', 'ratingJulia'] as const) {
+      const av = a[field];
+      const bv = b[field];
+      if (av !== undefined && bv !== undefined) {
+        merged[field] = bStamp >= aStamp ? bv : av;
+      } else if (av !== undefined) {
+        merged[field] = av;
+      } else if (bv !== undefined) {
+        merged[field] = bv;
+      }
+    }
+    const { wantedBy, wantedAt } = mergeWanted(a, b);
+    merged.wantedBy = wantedBy;
+    merged.wantedAt = Object.keys(wantedAt).length > 0 ? wantedAt : undefined;
+  }
   merged.updatedAt = Math.max(aStamp, bStamp);
   merged.createdAt = Math.min(a.createdAt, b.createdAt);
   return merged;
 }
 
 async function readState(db: D1Database, coupleId: string): Promise<SyncState> {
-  const [titleRows, roleRows, deletedRows] = await Promise.all([
+  const [titleRows, roleRows, itemRows, deletedRows] = await Promise.all([
     db.prepare('SELECT data FROM titles WHERE couple_id = ?').bind(coupleId).all<{ data: string }>(),
     db.prepare('SELECT data FROM roles WHERE couple_id = ?').bind(coupleId).all<{ data: string }>(),
     db
+      .prepare('SELECT area, data FROM items WHERE couple_id = ?')
+      .bind(coupleId)
+      .all<{ area: string; data: string }>(),
+    db
       .prepare('SELECT id, kind, deleted_at AS deletedAt FROM deleted WHERE couple_id = ?')
       .bind(coupleId)
-      .all<{ id: string; kind: 'title' | 'role'; deletedAt: number }>(),
+      .all<Tombstone>(),
   ]);
-  return {
-    titles: titleRows.results.map((r) => JSON.parse(r.data) as SyncItem),
-    roles: roleRows.results.map((r) => JSON.parse(r.data) as SyncItem),
-    deleted: deletedRows.results,
-  };
+  const state = emptySyncState();
+  state.titles = titleRows.results.map((r) => JSON.parse(r.data) as SyncItem);
+  state.roles = roleRows.results.map((r) => JSON.parse(r.data) as SyncItem);
+  for (const row of itemRows.results) {
+    if ((MODULE_AREAS as readonly string[]).includes(row.area)) {
+      state[row.area as CollectionKey].push(JSON.parse(row.data) as SyncItem);
+    }
+  }
+  state.deleted = deletedRows.results;
+  return state;
 }
 
-async function writeState(db: D1Database, coupleId: string, state: SyncState): Promise<void> {
+/** JSON canônico (chaves ordenadas) para comparar item antes/depois. */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : 1));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+/**
+ * Escrita por diferença (F3, pré-requisito de quota): só upsert do que
+ * mudou em relação ao estado lido do D1, mais os deletes/tombstones
+ * novos. Antes, cada PUT reescrevia todos os itens — com gastos e
+ * mercado isso multiplicaria escritas D1 por sync.
+ *
+ * Ordem (B8): tombstones/deletes PRIMEIRO. Cada db.batch() é atômico,
+ * mas o estado é escrito em lotes de 50 — entre lotes não há
+ * atomicidade. Com os deletes primeiro, uma falha parcial só pode
+ * perder edições (o front mantém pushPending e tenta de novo), nunca
+ * ressuscitar um item apagado.
+ */
+async function writeStateDiff(
+  db: D1Database,
+  coupleId: string,
+  before: SyncState,
+  after: SyncState,
+): Promise<void> {
   const stmts: D1Prepared[] = [];
-  // B8: tombstones/deletes PRIMEIRO. Cada db.batch() é atômico (a doc
-  // oficial da Cloudflare garante: falha num statement aborta/rollback
-  // a sequência inteira), mas o estado é escrito em lotes de 50 — entre
-  // lotes não há atomicidade. Com os deletes primeiro, uma falha parcial
-  // só pode perder edições (o front mantém pushPending e tenta de novo),
-  // nunca ressuscitar um item apagado.
-  for (const d of state.deleted) {
-    stmts.push(
-      db
-        .prepare(
-          'INSERT INTO deleted (id, couple_id, kind, deleted_at) VALUES (?, ?, ?, ?) ' +
-            'ON CONFLICT(id, couple_id, kind) DO UPDATE SET deleted_at = excluded.deleted_at',
-        )
-        .bind(d.id, coupleId, d.kind, d.deletedAt),
-    );
-    const table = d.kind === 'title' ? 'titles' : 'roles';
-    stmts.push(db.prepare(`DELETE FROM ${table} WHERE id = ? AND couple_id = ?`).bind(d.id, coupleId));
+  const beforeDeleted = new Map(before.deleted.map((d) => [`${d.kind}|${d.id}`, d.deletedAt]));
+  const afterDeleted = new Map(after.deleted.map((d) => [`${d.kind}|${d.id}`, d]));
+  const beforeIds = new Set<string>();
+  for (const key of COLLECTION_KEYS) {
+    for (const item of before[key]) beforeIds.add(item.id);
   }
-  for (const t of state.titles) {
-    stmts.push(
-      db
-        .prepare(
-          'INSERT INTO titles (id, couple_id, data, updated_at) VALUES (?, ?, ?, ?) ' +
-            'ON CONFLICT(id, couple_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at',
-        )
-        .bind(t.id, coupleId, JSON.stringify(t), stamp(t)),
-    );
+
+  // 1) Tombstones novos/alterados + delete da linha do item apagado.
+  for (const d of after.deleted) {
+    if (beforeDeleted.get(`${d.kind}|${d.id}`) !== d.deletedAt) {
+      stmts.push(
+        db
+          .prepare(
+            'INSERT INTO deleted (id, couple_id, kind, deleted_at) VALUES (?, ?, ?, ?) ' +
+              'ON CONFLICT(id, couple_id, kind) DO UPDATE SET deleted_at = excluded.deleted_at',
+          )
+          .bind(d.id, coupleId, d.kind, d.deletedAt),
+      );
+    }
+    if (beforeIds.has(d.id)) {
+      if (d.kind === 'title' || d.kind === 'role') {
+        const table = d.kind === 'title' ? 'titles' : 'roles';
+        stmts.push(
+          db.prepare(`DELETE FROM ${table} WHERE id = ? AND couple_id = ?`).bind(d.id, coupleId),
+        );
+      } else {
+        stmts.push(
+          db.prepare('DELETE FROM items WHERE id = ? AND couple_id = ?').bind(d.id, coupleId),
+        );
+      }
+    }
   }
-  for (const r of state.roles) {
-    stmts.push(
-      db
-        .prepare(
-          'INSERT INTO roles (id, couple_id, data, updated_at) VALUES (?, ?, ?, ?) ' +
-            'ON CONFLICT(id, couple_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at',
-        )
-        .bind(r.id, coupleId, JSON.stringify(r), stamp(r)),
-    );
+  // 2) Tombstone que saiu do estado (item recriado depois da exclusão):
+  //    a linha precisa sair do D1, senão ela volta no próximo GET.
+  for (const d of before.deleted) {
+    if (!afterDeleted.has(`${d.kind}|${d.id}`)) {
+      stmts.push(
+        db
+          .prepare('DELETE FROM deleted WHERE id = ? AND couple_id = ? AND kind = ?')
+          .bind(d.id, coupleId, d.kind),
+      );
+    }
+  }
+  // 3) Upsert só dos itens novos ou alterados, por tabela/área.
+  for (const key of COLLECTION_KEYS) {
+    const beforeById = new Map(before[key].map((item) => [item.id, canonicalJson(item)]));
+    for (const item of after[key]) {
+      if (beforeById.get(item.id) === canonicalJson(item)) continue;
+      if (key === 'titles' || key === 'roles') {
+        stmts.push(
+          db
+            .prepare(
+              `INSERT INTO ${key} (id, couple_id, data, updated_at) VALUES (?, ?, ?, ?) ` +
+                'ON CONFLICT(id, couple_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at',
+            )
+            .bind(item.id, coupleId, JSON.stringify(item), stamp(item)),
+        );
+      } else {
+        stmts.push(
+          db
+            .prepare(
+              'INSERT INTO items (id, couple_id, area, data, updated_at) VALUES (?, ?, ?, ?, ?) ' +
+                'ON CONFLICT(id, couple_id) DO UPDATE SET area = excluded.area, data = excluded.data, updated_at = excluded.updated_at',
+            )
+            .bind(item.id, coupleId, key, JSON.stringify(item), stamp(item)),
+        );
+      }
+    }
   }
   // Em lotes de 50 (limite de queries por invocação no plano grátis).
   for (let i = 0; i < stmts.length; i += 50) {
@@ -569,59 +719,70 @@ async function route(req: Request, env: Env, ctx: RequestContext): Promise<Respo
     ) {
       return withCors(json({ error: 'estado muito grande' }, 413), req);
     }
-    let incoming: SyncState | null = null;
+    let incoming: Record<string, unknown> | null = null;
     try {
-      incoming = JSON.parse(raw) as SyncState;
+      const parsed: unknown = JSON.parse(raw);
+      incoming =
+        parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+          ? (parsed as Record<string, unknown>)
+          : null;
     } catch {
       incoming = null;
     }
-    if (
-      !incoming ||
-      !Array.isArray(incoming.titles) ||
-      !Array.isArray(incoming.roles) ||
-      !Array.isArray(incoming.deleted)
-    ) {
+    if (!incoming) {
       return withCors(json({ error: 'estado inválido' }, 400), req);
     }
+    // Coleção presente mas não-lista é erro de forma (400). Coleção
+    // AUSENTE é "sem opinião" (F3): cliente antigo, que não conhece os
+    // módulos novos, nunca apaga o que o outro aparelho criou neles.
+    for (const key of [...COLLECTION_KEYS, 'deleted'] as const) {
+      if (incoming[key] !== undefined && !Array.isArray(incoming[key])) {
+        return withCors(json({ error: 'estado inválido' }, 400), req);
+      }
+    }
+    const present = (key: string): unknown[] | undefined =>
+      Array.isArray(incoming[key]) ? (incoming[key] as unknown[]) : undefined;
     ctx.counts = {
-      titles: incoming.titles.length,
-      roles: incoming.roles.length,
-      deleted: incoming.deleted.length,
+      titles: present('titles')?.length ?? 0,
+      roles: present('roles')?.length ?? 0,
+      deleted: present('deleted')?.length ?? 0,
       payloadBytes,
     };
-    // T24: 413 acima de 200 títulos, 200 rolês ou 200 tombstones.
-    if (
-      incoming.titles.length > MAX_TITLES ||
-      incoming.roles.length > MAX_ROLES ||
-      incoming.deleted.length > MAX_DELETED
-    ) {
-      return withCors(json({ error: 'estado muito grande' }, 413), req);
+    // Tetos por coleção (413). Wedding é singleton: extras inválidos
+    // são descartados na sanitização, sem 413.
+    for (const key of [...COLLECTION_KEYS, 'deleted'] as const) {
+      const list = present(key);
+      if (list && key !== 'wedding' && list.length > (COLLECTION_LIMITS[key] ?? 0)) {
+        return withCors(json({ error: 'estado muito grande' }, 413), req);
+      }
     }
-    // T24: allowlist de campos — o resto é descartado antes do merge.
-    const titles = incoming.titles.map((t) => sanitizeTitle(t));
-    const roles = incoming.roles.map((r) => sanitizeRole(r));
-    const deleted = incoming.deleted.map((d) => sanitizeDeleted(d));
-    const isValidDeleted = (
-      d: Record<string, unknown> | null,
-    ): d is SyncState['deleted'][number] =>
-      d !== null && (d.kind === 'title' || d.kind === 'role');
-    if (
-      titles.some((t) => t === null) ||
-      roles.some((r) => r === null) ||
-      !deleted.every(isValidDeleted)
-    ) {
-      return withCors(json({ error: 'estado inválido' }, 400), req);
-    }
-    const clean: SyncState = {
-      titles: titles as SyncItem[],
-      roles: roles as SyncItem[],
-      deleted: deleted as SyncState['deleted'],
-    };
     const remote = await measure(ctx, 'd1_read', Date.now, () => readState(env.DB, coupleId));
+    // Sanitização por coleção (allowlist/tipos/enums/tetos): item
+    // inválido é descartado, nunca 400/500 — um item envenenado não
+    // trava o sync do resto. Ausente → preserva o remoto.
+    const clean = emptySyncState();
+    for (const key of COLLECTION_KEYS) {
+      const list = present(key);
+      clean[key] =
+        list === undefined
+          ? remote[key]
+          : (list
+              .map((item) => SANITIZERS[key](item))
+              .filter((item) => item !== null) as SyncItem[]);
+    }
+    const deletedList = present('deleted');
+    clean.deleted =
+      deletedList === undefined
+        ? remote.deleted
+        : (deletedList
+            .map((d) => sanitizeDeleted(d))
+            .filter((d) => d !== null) as Tombstone[]);
     const mergeStart = Date.now();
     const merged = mergeStates(clean, remote);
     ctx.stagesMs['merge'] = Math.round((Date.now() - mergeStart) * 10) / 10;
-    await measure(ctx, 'd1_write', Date.now, () => writeState(env.DB, coupleId, merged));
+    await measure(ctx, 'd1_write', Date.now, () =>
+      writeStateDiff(env.DB, coupleId, remote, merged),
+    );
     return withCors(json(merged), req);
   }
   return withCors(json({ error: 'não encontrado' }, 404), req);

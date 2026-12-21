@@ -59,7 +59,7 @@ export class CoupleFacade {
     return hasLocalData(this.store.exportState());
   }
 
-  importJson(data: ImportData): { titles: number; roles: number } {
+  importJson(data: ImportData): { titles: number; roles: number; total: number } {
     const added = this.store.importJson(data);
     this.sync.notifyLocalChange();
     return added;

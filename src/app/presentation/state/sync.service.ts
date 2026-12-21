@@ -75,8 +75,7 @@ export class SyncService {
     // (replaceAll após pull/push) não é mudança local (H1).
     let firstRun = true;
     effect(() => {
-      this.store.titles();
-      this.store.roles();
+      this.store.syncState();
       if (firstRun) {
         firstRun = false;
         return;

@@ -449,4 +449,22 @@ export const steps = [
       assert.deepEqual(state.titles[0].wantedBy, ['leonardo']);
     },
   },
+  {
+    match: /^Leonardo marca um compromisso "([^"]+)" na agenda$/,
+    fn: async (ctx, title) => {
+      const w = world(ctx);
+      w.leo.addAgenda(title, '2026-12-24');
+      await settle(w.leo);
+    },
+  },
+  {
+    match: /^Júlia vê o compromisso "([^"]+)" na agenda dela$/,
+    fn: (ctx, title) => {
+      const w = world(ctx);
+      assert.ok(
+        w.julia.store.agenda.some((item) => item.title === title),
+        `Júlia deveria ver "${title}" na agenda`,
+      );
+    },
+  },
 ];

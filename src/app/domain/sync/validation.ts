@@ -1,8 +1,30 @@
 import { PersonId } from '../catalog/person';
 import { RoleItem, RoleStatus, RoleType, ROLE_TYPES } from '../catalog/role';
 import { TitleItem, TitleKind, TitleSource, TitleStatus } from '../catalog/title';
+import { AgendaItem, AGENDA_FIELDS, AGENDA_TYPES } from '../modules/agenda';
+import {
+  ExpenseItem,
+  EXPENSE_FIELDS,
+  IncomeItem,
+  INCOME_FIELDS,
+  incomeId,
+  WHO_VALUES,
+} from '../modules/finance';
+import { isValidDate, isValidMoney, isValidMonth, isValidTime } from '../modules/field';
+import { MarketItem, MARKET_FIELDS, MARKET_STATUSES } from '../modules/market';
+import { TripItem, TRIP_FIELDS, TRIP_STATUSES } from '../modules/trips';
+import {
+  VendorItem,
+  VENDOR_FIELDS,
+  VENDOR_STATUSES,
+  WeddingConfig,
+  WEDDING_CONFIG_ID,
+  WEDDING_FIELDS,
+} from '../modules/wedding';
+import { isValidLink, WishItem, WISH_FIELDS, WISH_STATUSES } from '../modules/wishes';
+import { COLLECTIONS, TOMBSTONE_KINDS } from './collections';
 import { JoinSession } from './join-flow';
-import { SyncState } from './merge';
+import { emptySyncState, SyncState, Tombstone } from './merge';
 import { ImportData } from './tombstones';
 
 /**
@@ -19,10 +41,9 @@ import { ImportData } from './tombstones';
  */
 
 export const MAX_IMPORT_BYTES = 1024 * 1024; // 1 MB
-/** Teto de itens por importação. O export máximo do Worker é
- * 200 títulos + 200 rolês + 200 tombstones = 600; 1000 dá margem sem
- * aceitar arquivo abusivo. */
-export const MAX_IMPORT_ITEMS = 1000;
+/** Teto de itens por importação (F3): soma dos tetos das coleções
+ * (3241 com tombstones) com margem, sem aceitar arquivo abusivo. */
+export const MAX_IMPORT_ITEMS = 3500;
 
 const TITLE_KINDS: readonly TitleKind[] = ['filme', 'serie'];
 const TITLE_STATUSES: readonly TitleStatus[] = ['quero', 'assistindo', 'assistido'];
@@ -149,12 +170,217 @@ export function parseRoleItem(value: unknown): RoleItem | null {
   return item;
 }
 
-export type Tombstone = SyncState['deleted'][number];
+/** Tetos de texto dos módulos novos (espelho do Worker). */
+const MAX_TEXT = 200;
+const MAX_NOTES = 1000;
+const MAX_LINK = 500;
+
+function asCappedString(value: unknown, max: number): string | undefined {
+  return typeof value === 'string' && value.length <= max ? value : undefined;
+}
+
+/** Campo limpável de texto: ausente vira '' (valor explícito do V2). */
+function parseClearableText(value: unknown, max = MAX_TEXT): string | null {
+  if (value === undefined) return '';
+  const text = asCappedString(value, max);
+  return text === undefined ? null : text;
+}
+
+/** Campo limpável de dinheiro/data: ausente vira null. */
+function parseClearableMoney(value: unknown): number | null | undefined {
+  if (value === undefined) return null;
+  return isValidMoney(value) ? value : undefined;
+}
+
+function parseClearableDate(value: unknown): string | null | undefined {
+  if (value === undefined || value === null || value === '') return null;
+  return isValidDate(value) ? value : undefined;
+}
+
+function parseFieldAt(
+  value: unknown,
+  fields: readonly string[],
+): Record<string, number> | undefined {
+  if (!isRecord(value)) return undefined;
+  const fieldAt: Record<string, number> = {};
+  for (const field of fields) {
+    const stamp = asFiniteNumber(value[field]);
+    if (stamp !== undefined && stamp >= 0) fieldAt[field] = stamp;
+  }
+  return Object.keys(fieldAt).length > 0 ? fieldAt : undefined;
+}
+
+function baseModuleItem(
+  value: Record<string, unknown>,
+  fields: readonly string[],
+): { id: string; createdAt: number; updatedAt?: number; fieldAt?: Record<string, number> } | null {
+  const id = asString(value['id']);
+  if (!id || id.length > 128) return null;
+  const createdAt = asFiniteNumber(value['createdAt']);
+  if (createdAt === undefined || createdAt < 0) return null;
+  const item: {
+    id: string;
+    createdAt: number;
+    updatedAt?: number;
+    fieldAt?: Record<string, number>;
+  } = { id, createdAt };
+  const updatedAt = asFiniteNumber(value['updatedAt']);
+  if (updatedAt !== undefined && updatedAt >= 0) item.updatedAt = updatedAt;
+  const fieldAt = parseFieldAt(value['fieldAt'], fields);
+  if (fieldAt !== undefined) item.fieldAt = fieldAt;
+  return item;
+}
+
+export function parseAgendaItem(value: unknown): AgendaItem | null {
+  if (!isRecord(value)) return null;
+  const base = baseModuleItem(value, AGENDA_FIELDS);
+  const title = asCappedString(value['title'], MAX_TEXT);
+  const type = asEnum(value['type'], AGENDA_TYPES);
+  if (!base || !title?.trim() || !isValidDate(value['date']) || !type) return null;
+  const time =
+    value['time'] === undefined || value['time'] === null || value['time'] === ''
+      ? null
+      : isValidTime(value['time'])
+        ? value['time']
+        : undefined;
+  if (time === undefined) return null;
+  return { ...base, title, date: value['date'], time, type };
+}
+
+export function parseWeddingConfig(value: unknown): WeddingConfig | null {
+  if (!isRecord(value)) return null;
+  const base = baseModuleItem(value, WEDDING_FIELDS);
+  if (!base || base.id !== WEDDING_CONFIG_ID) return null;
+  const date = parseClearableDate(value['date']);
+  if (date === undefined) return null;
+  return { ...base, id: WEDDING_CONFIG_ID, date };
+}
+
+export function parseVendorItem(value: unknown): VendorItem | null {
+  if (!isRecord(value)) return null;
+  const base = baseModuleItem(value, VENDOR_FIELDS);
+  const name = asCappedString(value['name'], MAX_TEXT);
+  const service = parseClearableText(value['service']);
+  const contact = parseClearableText(value['contact']);
+  const notes = parseClearableText(value['notes'], MAX_NOTES);
+  const totalBRL = parseClearableMoney(value['totalBRL']);
+  const paidBRL = parseClearableMoney(value['paidBRL']);
+  const dueDate = parseClearableDate(value['dueDate']);
+  const status = asEnum(value['status'], VENDOR_STATUSES);
+  if (
+    !base ||
+    !name?.trim() ||
+    service === null ||
+    contact === null ||
+    notes === null ||
+    totalBRL === undefined ||
+    paidBRL === undefined ||
+    dueDate === undefined ||
+    !status
+  ) {
+    return null;
+  }
+  return { ...base, name, service, contact, totalBRL, paidBRL, dueDate, notes, status };
+}
+
+export function parseTripItem(value: unknown): TripItem | null {
+  if (!isRecord(value)) return null;
+  const base = baseModuleItem(value, TRIP_FIELDS);
+  const destination = asCappedString(value['destination'], MAX_TEXT);
+  const country = parseClearableText(value['country']);
+  const date = parseClearableDate(value['date']);
+  const budgetBRL = parseClearableMoney(value['budgetBRL']);
+  const status = asEnum(value['status'], TRIP_STATUSES);
+  if (!base || !destination?.trim() || country === null || date === undefined || budgetBRL === undefined || !status) {
+    return null;
+  }
+  return { ...base, destination, country, date, budgetBRL, status };
+}
+
+export function parseIncomeItem(value: unknown): IncomeItem | null {
+  if (!isRecord(value)) return null;
+  const base = baseModuleItem(value, INCOME_FIELDS);
+  const month = value['month'];
+  if (!base || !isValidMonth(month) || base.id !== incomeId(month)) return null;
+  const incomeJuliaBRL = parseClearableMoney(value['incomeJuliaBRL']);
+  const incomeLeonardoBRL = parseClearableMoney(value['incomeLeonardoBRL']);
+  const savedTogetherBRL = parseClearableMoney(value['savedTogetherBRL']);
+  if (incomeJuliaBRL === undefined || incomeLeonardoBRL === undefined || savedTogetherBRL === undefined) {
+    return null;
+  }
+  return { ...base, month, incomeJuliaBRL, incomeLeonardoBRL, savedTogetherBRL };
+}
+
+export function parseExpenseItem(value: unknown): ExpenseItem | null {
+  if (!isRecord(value)) return null;
+  const base = baseModuleItem(value, EXPENSE_FIELDS);
+  const title = asCappedString(value['title'], MAX_TEXT);
+  const amountBRL = asFiniteNumber(value['amountBRL']);
+  const who = asEnum(value['who'], WHO_VALUES);
+  if (!base || !title?.trim() || amountBRL === undefined || amountBRL <= 0 || !isValidDate(value['date']) || !who) {
+    return null;
+  }
+  return { ...base, title, amountBRL, date: value['date'], who };
+}
+
+export function parseWishItem(value: unknown): WishItem | null {
+  if (!isRecord(value)) return null;
+  const base = baseModuleItem(value, WISH_FIELDS);
+  const title = asCappedString(value['title'], MAX_TEXT);
+  const who = asEnum(value['who'], WHO_VALUES);
+  const priceBRL = parseClearableMoney(value['priceBRL']);
+  const link = parseClearableText(value['link'], MAX_LINK);
+  const status = asEnum(value['status'], WISH_STATUSES);
+  if (!base || !title?.trim() || !who || priceBRL === undefined || link === null || !isValidLink(link) || !status) {
+    return null;
+  }
+  return { ...base, title, who, priceBRL, link, status };
+}
+
+export function parseMarketItem(value: unknown): MarketItem | null {
+  if (!isRecord(value)) return null;
+  const base = baseModuleItem(value, MARKET_FIELDS);
+  const title = asCappedString(value['title'], MAX_TEXT);
+  const quantity = parseClearableText(value['quantity']);
+  const note = parseClearableText(value['note']);
+  const status = asEnum(value['status'], MARKET_STATUSES);
+  if (!base || !title?.trim() || quantity === null || note === null || !status) return null;
+  return { ...base, title, quantity, note, status };
+}
+
+const COLLECTION_PARSERS = {
+  titles: parseTitleItem,
+  roles: parseRoleItem,
+  agenda: parseAgendaItem,
+  wedding: parseWeddingConfig,
+  vendors: parseVendorItem,
+  trips: parseTripItem,
+  incomes: parseIncomeItem,
+  expenses: parseExpenseItem,
+  wishes: parseWishItem,
+  market: parseMarketItem,
+} as const;
+
+/**
+ * Estado vindo de fora (resposta do Worker, localStorage): completa as
+ * coleções ausentes com vazio (cliente/Worker antigo) e derruba item
+ * inválido sozinho. É o que o adaptador de sync aplica no GET/PUT.
+ */
+export function parseSyncState(value: unknown): SyncState {
+  const state = emptySyncState();
+  if (!isRecord(value)) return state;
+  for (const { key } of COLLECTIONS) {
+    const parsed = parseList(value[key], COLLECTION_PARSERS[key] as (entry: unknown) => unknown);
+    (state as unknown as Record<string, unknown>)[key] = parsed;
+  }
+  state.deleted = parseList(value['deleted'], parseTombstone);
+  return state;
+}
 
 export function parseTombstone(value: unknown): Tombstone | null {
   if (!isRecord(value)) return null;
   const id = asString(value['id']);
-  const kind = asEnum(value['kind'], ['title', 'role'] as const);
+  const kind = asEnum(value['kind'], TOMBSTONE_KINDS);
   const deletedAt = asFiniteNumber(value['deletedAt']);
   if (!id || !kind || deletedAt === undefined) return null;
   return { id, kind, deletedAt };
@@ -175,20 +401,16 @@ function parseList<T>(value: unknown, parse: (entry: unknown) => T | null): T[] 
  * vazio (o app abre; nunca trava). Item inválido é derrubado sozinho.
  */
 export function parseStoredState(raw: string | null): SyncState {
-  const empty: SyncState = { titles: [], roles: [], deleted: [] };
-  if (!raw) return empty;
+  if (!raw) return emptySyncState();
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    return empty;
+    return emptySyncState();
   }
-  if (!isRecord(parsed)) return empty;
-  return {
-    titles: parseList(parsed['titles'], parseTitleItem),
-    roles: parseList(parsed['roles'], parseRoleItem),
-    deleted: parseList(parsed['deleted'], parseTombstone),
-  };
+  // Estado antigo (só titles/roles/deleted) carrega com as coleções
+  // novas vazias — a sessão/dados atuais do casal não mudam (F3).
+  return parseSyncState(parsed);
 }
 
 /** Sessão da central salva no navegador; forma errada → null (sem sessão). */
@@ -217,9 +439,11 @@ export class ImportValidationError extends Error {
 }
 
 /**
- * Arquivo importado (export do próprio app). Rejeita com
- * ImportValidationError: JSON inválido, forma errada (titles/roles/
- * deleted presentes mas não-lista), acima de 1 MB ou de
+ * Arquivo importado (export do próprio app). Aceita v1 (sem `version`,
+ * só titles/roles/deleted — arquivos antigos continuam importáveis) e
+ * v2 (SyncStateV2 completo). Versão futura desconhecida é rejeitada
+ * com mensagem, sem importar metade. Rejeita também: JSON inválido,
+ * forma errada (coleção presente mas não-lista), acima de 1 MB ou de
  * MAX_IMPORT_ITEMS itens no total. Campo fora da allowlist é
  * descartado; item inválido é derrubado sozinho.
  */
@@ -236,20 +460,26 @@ export function parseImport(raw: string): ImportData {
   if (!isRecord(parsed)) {
     throw new ImportValidationError('Arquivo não tem a forma do export do app.');
   }
-  for (const key of ['titles', 'roles', 'deleted'] as const) {
+  const version = parsed['version'];
+  if (version !== undefined && version !== 1 && version !== 2) {
+    throw new ImportValidationError(
+      'Arquivo de uma versão mais nova do app — atualize o app para importar.',
+    );
+  }
+  for (const { key } of COLLECTIONS) {
     if (parsed[key] !== undefined && !Array.isArray(parsed[key])) {
       throw new ImportValidationError(`Campo ${key} não é uma lista.`);
     }
   }
-  const data: ImportData = {
-    titles: parseList(parsed['titles'], parseTitleItem),
-    roles: parseList(parsed['roles'], parseRoleItem),
-    deleted: parseList(parsed['deleted'], parseTombstone),
-  };
+  if (parsed['deleted'] !== undefined && !Array.isArray(parsed['deleted'])) {
+    throw new ImportValidationError('Campo deleted não é uma lista.');
+  }
+  const state = parseSyncState(parsed);
   const total =
-    (data.titles?.length ?? 0) + (data.roles?.length ?? 0) + (data.deleted?.length ?? 0);
+    COLLECTIONS.reduce((sum, { key }) => sum + (state[key] as unknown[]).length, 0) +
+    state.deleted.length;
   if (total > MAX_IMPORT_ITEMS) {
     throw new ImportValidationError(`Importação acima de ${MAX_IMPORT_ITEMS} itens.`);
   }
-  return data;
+  return { ...state, version: version === 2 ? 2 : 1 };
 }

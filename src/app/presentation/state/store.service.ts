@@ -56,8 +56,19 @@ export class StoreService {
     ids: this.ids,
   };
 
+  /** Estado completo (SyncStateV2) — o SyncService observa este sinal
+   * para agendar push de qualquer coleção, não só títulos/rolês. */
+  readonly syncState = computed(() => this.state());
   readonly titles = computed(() => this.state().titles);
   readonly roles = computed(() => this.state().roles);
+  readonly agenda = computed(() => this.state().agenda);
+  readonly wedding = computed(() => this.state().wedding);
+  readonly vendors = computed(() => this.state().vendors);
+  readonly trips = computed(() => this.state().trips);
+  readonly incomes = computed(() => this.state().incomes);
+  readonly expenses = computed(() => this.state().expenses);
+  readonly wishes = computed(() => this.state().wishes);
+  readonly market = computed(() => this.state().market);
   readonly titleLists = computed(() => deriveTitleLists(this.state().titles));
   readonly roleLists = computed(() => deriveRoleLists(this.state().roles));
 
@@ -111,7 +122,7 @@ export class StoreService {
 
   // ---- Sincronização / migração ----
 
-  /** Estado completo (títulos + rolês + tombstones) para sync e export. */
+  /** Estado completo (SyncStateV2) para sync e export. */
   exportState(): SyncState {
     return exportData(this.deps);
   }
@@ -121,7 +132,7 @@ export class StoreService {
     replaceAllUseCase(this.deps, state);
   }
 
-  importJson(data: ImportData): { titles: number; roles: number } {
+  importJson(data: ImportData): { titles: number; roles: number; total: number } {
     return importData(this.deps, data);
   }
 

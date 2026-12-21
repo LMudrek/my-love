@@ -4,7 +4,7 @@
 // O `effect()` do aparelho simula o effect() do SyncService: dispara
 // notifyLocalChange() depois que o estado muda — inclusive quando a
 // mudança veio do próprio sync (é esse eco que alimentava o loop H1).
-import { mergeSyncStates } from '../../out-tsc/tests/domain/sync/merge.js';
+import { emptySyncState, mergeSyncStates } from '../../out-tsc/tests/domain/sync/merge.js';
 import { clearAllState } from '../../out-tsc/tests/domain/sync/tombstones.js';
 import { HttpError } from '../../out-tsc/tests/domain/sync/join-flow.js';
 import { SyncEngine } from '../../out-tsc/tests/application/sync/sync-engine.js';
@@ -92,7 +92,7 @@ export class FakeServer {
     const coupleId = `couple-${this.couples.size + 1}`;
     this.couples.set(code, {
       id: coupleId,
-      state: { titles: [], roles: [], deleted: [] },
+      state: emptySyncState(),
       members: new Map([[person, token]]),
     });
     return { code, token, coupleId };
@@ -156,7 +156,7 @@ export class FakeServer {
 let nextId = 1;
 
 export function makeDevice(server, timer, person) {
-  const store = { titles: [], roles: [], deleted: [] };
+  const store = emptySyncState();
   const device = {
     person,
     store,
@@ -206,16 +206,28 @@ export function makeDevice(server, timer, person) {
       );
       device.effect();
     },
+    addAgenda(titleText, date) {
+      const item = {
+        id: `id-${nextId++}`,
+        title: titleText,
+        date,
+        time: null,
+        type: 'compromisso',
+        createdAt: timer.now,
+        updatedAt: timer.now,
+        fieldAt: { title: timer.now, date: timer.now, time: timer.now, type: timer.now },
+      };
+      store.agenda = [item, ...store.agenda];
+      device.effect();
+      return item;
+    },
     removeTitle(id) {
       store.titles = store.titles.filter((t) => t.id !== id);
       store.deleted = [...store.deleted, { id, kind: 'title', deletedAt: timer.now }];
       device.effect();
     },
     clearAll() {
-      const cleared = clearAllState(store, timer.now);
-      store.titles = cleared.titles;
-      store.roles = cleared.roles;
-      store.deleted = cleared.deleted;
+      Object.assign(store, clearAllState(store, timer.now));
       device.effect();
     },
     leave() {
@@ -224,11 +236,9 @@ export function makeDevice(server, timer, person) {
     },
   };
   device.engine = new SyncEngine({
-    getState: () => ({ titles: store.titles, roles: store.roles, deleted: store.deleted }),
+    getState: () => ({ ...store }),
     applyState: (s) => {
-      store.titles = s.titles;
-      store.roles = s.roles;
-      store.deleted = s.deleted;
+      Object.assign(store, s);
     },
     transport: {
       // A sessão do aparelho usa `token`; a do attemptJoin (formato do

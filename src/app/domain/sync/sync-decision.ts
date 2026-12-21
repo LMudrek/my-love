@@ -1,4 +1,5 @@
-import { SyncState } from './merge';
+import { COLLECTIONS } from './collections';
+import { normalizeSyncState, SyncState } from './merge';
 
 /**
  * Decisões puras do sync (T8): quando dar push, se há dado local a
@@ -19,9 +20,10 @@ export function shouldPush(
   return pushPending || currentJson !== lastPushedJson;
 }
 
-/** Há dados locais (títulos/rolês) a migrar para a central nova (B7)? */
-export function hasLocalData(state: SyncState): boolean {
-  return state.titles.length > 0 || state.roles.length > 0;
+/** Há dados locais (qualquer coleção) a migrar para a central nova (B7)? */
+export function hasLocalData(state: Partial<SyncState>): boolean {
+  const normalized = normalizeSyncState(state);
+  return COLLECTIONS.some(({ key }) => (normalized[key] as unknown[]).length > 0);
 }
 
 export type SyncMode = 'local' | 'cloud';

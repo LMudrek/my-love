@@ -91,8 +91,8 @@ describe('agregado Role (T6)', () => {
 
 describe('validação na borda (T9)', () => {
   it('estado corrompido vira vazio; item inválido cai sozinho', () => {
-    assert.deepEqual(parseStoredState('não é json'), { titles: [], roles: [], deleted: [] });
-    assert.deepEqual(parseStoredState(null), { titles: [], roles: [], deleted: [] });
+    assert.deepEqual(parseStoredState('não é json'), { titles: [], roles: [], agenda: [], wedding: [], vendors: [], trips: [], incomes: [], expenses: [], wishes: [], market: [], deleted: [] });
+    assert.deepEqual(parseStoredState(null), { titles: [], roles: [], agenda: [], wedding: [], vendors: [], trips: [], incomes: [], expenses: [], wishes: [], market: [], deleted: [] });
     const state = parseStoredState(
       JSON.stringify({
         titles: [title(), { id: 'x', title: 'Ruim', kind: 'livro' }, 'lixo'],
@@ -128,7 +128,7 @@ describe('validação na borda (T9)', () => {
     assert.throws(() => parseImport('lixo'), ImportValidationError);
     assert.throws(() => parseImport(JSON.stringify({ titles: {} })), ImportValidationError);
     const many = JSON.stringify({
-      titles: Array.from({ length: 1001 }, (_, i) => title({ id: `t${i}` })),
+      titles: Array.from({ length: 3501 }, (_, i) => title({ id: `t${i}` })),
     });
     assert.throws(() => parseImport(many), ImportValidationError);
     const ok = parseImport(JSON.stringify({ titles: [title()], roles: [], deleted: [] }));
