@@ -16,7 +16,7 @@ de arquitetura estão em `docs/adr/`; a operação em `OBSERVABILITY.md` e
 | Quem é você aqui? | O seletor Leonardo/Júlia que identifica a pessoa daquele aparelho — não é login | "login", "autenticação" |
 | Guia | Orientação de primeiro acesso em 3 passos, local ao aparelho; pode ser pulada e revista, nunca entra no sync | "tour", "tutorial" |
 | Tool MCP | Operação nomeada que um agente de IA chama em `POST /mcp` (9 no total: criar/entrar/código/resumos/listar/adicionar/editar/remover) — um item por chamada, sem apagar tudo | "endpoint" (endpoint é a rota), "comando" |
-| Credencial do agente | O mesmo token de membro do aparelho, configurado como header `Authorization` do cliente MCP (argumento `memberToken` é só fallback); o código de convite só serve para o bootstrap (`central_entrar`) | "chave de API", "senha do agente" |
+| Credencial do agente | Token MCP escopado (leitura/escrita), validade fixa curta e revogável, emitido na faixa Central e configurado como header `Authorization` do cliente MCP (argumento `mcpToken` é só fallback); token de membro no MCP é legado em deprecação; o código de convite só serve para o bootstrap (`central_entrar`) | "chave de API", "senha do agente" |
 | Grupos de navegação | Juntos, Vida a dois e Dinheiro — agrupam as 10 seções sem mudar a ordem; a abertura do app é sempre o Início | "menu", "categorias" |
 
 ## Catálogo e rolês (o MVP 1)

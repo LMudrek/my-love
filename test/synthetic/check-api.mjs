@@ -3,7 +3,8 @@
 // Exercita o caminho real do sync numa central DESCARTÁVEL criada só
 // para o teste — nunca toca a central do casal. Fluxo: health rico →
 // criar central → join do segundo membro → push de um título → pull e
-// confere o título → correlation id presente nas respostas.
+// confere o título → ciclo do token MCP (emitir leitura → usar →
+// escrita negada → revogar → 401) → correlation id nas respostas.
 // Frequência: sintético agendado a cada 6 h (4 creates + 4 joins/dia,
 // desprezível no rate limit). Pós-deploy NÃO roda isto (só o site).
 //
@@ -18,6 +19,9 @@ export async function runApiCheck({ baseUrl, fetchFn }) {
       method,
       headers: {
         'Content-Type': 'application/json',
+        // UA descritivo: cliente sem UA de biblioteca passa pelo
+        // Browser Integrity Check da zona workers.dev (ver MCP.md).
+        'User-Agent': 'central-do-casal-synthetic/1.0',
         'X-Correlation-Id': correlationId,
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
@@ -83,6 +87,57 @@ export async function runApiCheck({ baseUrl, fetchFn }) {
     if (pulled.status !== 200 || !found) {
       problems.push('pull do segundo membro não trouxe o título do push (propagação quebrada)');
     }
+
+    // Ciclo do token MCP (endurecimento): emitir → usar → revogar →
+    // 401, na mesma central descartável. Worker ainda sem a fase
+    // responde 404 na emissão: pula o ciclo (transição de deploy);
+    // qualquer outra falha é problema.
+    const issued = await call('/api/mcp-tokens', {
+      method: 'POST',
+      token: created.json.memberToken,
+      body: { label: 'sintetico-mcp', scopes: ['leitura'], validityDays: 1 },
+    });
+    if (issued.status !== 404) {
+      if (issued.status !== 201 || !/^mcp_/.test(issued.json.token ?? '')) {
+        problems.push(`emitir token MCP falhou: HTTP ${issued.status}`);
+      } else {
+        const mcpCall = (name, args) =>
+          call('/mcp', {
+            method: 'POST',
+            token: issued.json.token,
+            body: {
+              jsonrpc: '2.0',
+              id: 1,
+              method: 'tools/call',
+              params: { name, arguments: args },
+            },
+          });
+        const resumo = await mcpCall('central_resumo', {});
+        if (resumo.status !== 200 || resumo.json.result?.isError !== false) {
+          problems.push(`token MCP de leitura não leu: HTTP ${resumo.status}`);
+        }
+        const denied = await mcpCall('item_adicionar', {
+          collection: 'market',
+          campos: { title: 'Sintético', status: 'para-comprar' },
+        });
+        if (denied.status !== 200 || denied.json.result?.isError !== true) {
+          problems.push('token MCP de leitura conseguiu escrever (escopo furado)');
+        }
+        const revoked = await call(`/api/mcp-tokens/${issued.json.id}`, {
+          method: 'DELETE',
+          token: created.json.memberToken,
+        });
+        if (revoked.status !== 204) {
+          problems.push(`revogar token MCP falhou: HTTP ${revoked.status}`);
+        }
+        const afterRevoke = await mcpCall('central_resumo', {});
+        if (afterRevoke.status !== 401) {
+          problems.push(
+            `token MCP revogado continuou valendo: HTTP ${afterRevoke.status}`,
+          );
+        }
+      }
+    }
   } catch (err) {
     problems.push(`exceção: ${err.message}`);
   }
@@ -110,7 +165,7 @@ if (isMain) {
   const baseUrl = process.env.WORKER_URL ?? 'https://central-do-casal-api.leoonardomudrek.workers.dev';
   const problems = await runApiCheck({ baseUrl, fetchFn: fetch });
   if (problems.length === 0) {
-    console.log('[sintético-api] OK: health + criar + join + push + pull + correlation id.');
+    console.log('[sintético-api] OK: health + criar + join + push + pull + ciclo token MCP + correlation id.');
     process.exit(0);
   }
   console.error(formatApiFailure(problems));

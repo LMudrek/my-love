@@ -18,6 +18,15 @@ import {
 } from './mcp-catalog.ts';
 import { MAX_FUTURE_SKEW_MS } from './validation.ts';
 import {
+  editRequiresConfirmation,
+  hasScope,
+  isMcpTokenFormat,
+  looksLikeMcpToken,
+  requiredScopeForTool,
+  type McpScope,
+} from './mcp-token.ts';
+import type { AuthKind } from './observability.ts';
+import {
   MCP_CODE_LIMIT_PER_HOUR,
   MCP_PROTOCOL_LIMIT_PER_HOUR,
   MCP_READ_LIMIT_PER_HOUR,
@@ -70,20 +79,35 @@ export function emptySyncState(): SyncState {
 /** Resultado estruturado de um núcleo (criar/entrar/código). */
 export interface CoreResult {
   status: number;
-  /** 'ok' | 'invalid' | 'not_found' | 'rate_limited' | 'error' */
-  kind: 'ok' | 'invalid' | 'not_found' | 'rate_limited' | 'error';
+  /** 'ok' | 'invalid' | 'not_found' | 'rate_limited' | 'conflict' | 'error' */
+  kind: 'ok' | 'invalid' | 'not_found' | 'rate_limited' | 'conflict' | 'error';
   data?: Record<string, unknown>;
 }
 
+/** Token MCP resolvido da linha do D1 (REQ-HARD-15): pessoa e escopos
+ * vêm da linha, nunca de argumento. */
+export interface McpTokenAuth {
+  coupleId: string;
+  person: Person;
+  scopes: ReadonlySet<McpScope>;
+  tokenId: string;
+}
+
 export interface McpDeps {
+  /** Bootstrap MCP: o núcleo emite também o token MCP (REQ-HARD-21). */
   createCouple(person: unknown, ip: string): Promise<CoreResult>;
   joinCouple(code: unknown, person: unknown, ip: string): Promise<CoreResult>;
   regenerateCode(coupleId: string): Promise<CoreResult>;
-  /** Token → membro; renova o token (deslizante) igual ao REST. */
+  /** Token de membro → membro; renova o token (deslizante) igual ao
+   * REST. Aceito no /mcp só durante a janela de deprecação
+   * (REQ-HARD-19/20). */
   authMember(
     token: string,
     ip: string,
   ): Promise<{ coupleId: string; person: Person } | null>;
+  /** Token MCP → linha (casal, pessoa, escopos); expirado/revogado/
+   * inexistente = null, indistinguível (REQ-HARD-04/08). */
+  authMcpToken(token: string): Promise<McpTokenAuth | null>;
   readState(coupleId: string): Promise<SyncState>;
   mergeStates(local: SyncState, remote: SyncState): SyncState;
   writeStateDiff(coupleId: string, before: SyncState, after: SyncState): Promise<void>;
@@ -102,20 +126,27 @@ export interface ToolCallContext {
   ip: string;
 }
 
-export type ToolOutcome =
+export type ToolOutcome = (
   | { kind: 'ok'; structured: Record<string, unknown> }
   | { kind: 'tool_error'; message: string }
+  | { kind: 'scope_denied'; message: string }
   | { kind: 'unauthorized' }
   | { kind: 'rate_limited' }
   | { kind: 'protocol_error'; code: number; message: string }
-  | { kind: 'internal' };
+  | { kind: 'internal' }
+) & {
+  /** Credencial que autenticou a chamada (log, REQ-HARD-31). */
+  authKind?: AuthKind;
+};
 
 const HOUR_MS = 60 * 60 * 1000;
 
 const TOKEN_AVICE =
-  'Guarde o memberToken como header Authorization: Bearer <token> do cliente MCP. ' +
-  'Não repita o token em conversa e não o envie a outro destino; o argumento memberToken ' +
-  'é só fallback para cliente sem header customizado.';
+  'Configure o mcpToken como header Authorization: Bearer <token> do cliente MCP: ele é ' +
+  'escopado (leitura+escrita), vale 30 dias fixos e pode ser revogado na faixa Central ' +
+  'do app. Não repita token em conversa e não o envie a outro destino; os argumentos ' +
+  'mcpToken/memberToken são só fallback para cliente sem header customizado. O ' +
+  'memberToken, quando presente, é legado em deprecação — não o configure no cliente.';
 const CODE_AVICE =
   'Compartilhe o código só com a outra pessoa da central; ele expira em 7 dias e gerar ' +
   'um novo invalida este. Não repita token nem código em conversa nem envie a outro destino.';
@@ -240,7 +271,14 @@ export function casamentoResumo(
 // ---- Autenticação da chamada ----
 
 type AuthResult =
-  | { ok: true; coupleId: string; person: Person }
+  | {
+      ok: true;
+      coupleId: string;
+      person: Person;
+      authKind: 'member' | 'mcp';
+      scopes: ReadonlySet<McpScope> | null;
+      tokenId: string | null;
+    }
   | { ok: false; outcome: ToolOutcome };
 
 /**
@@ -263,35 +301,79 @@ async function protocolRejection(
   return within ? outcome : { kind: 'rate_limited' };
 }
 
+/**
+ * Credencial apresentada na chamada (REQ-HARD-16): header
+ * `Authorization: Bearer` (preferido), argumento `mcpToken` ou
+ * argumento legado `memberToken` (que aceita qualquer uma das duas
+ * credenciais durante a janela). Presentes com valores diferentes
+ * entre si = divergência: recusar, nunca escolher em silêncio.
+ * Credencial presente mas malformada é inválida (401 genérico, sem
+ * distinguir) — nunca ausência que libera outra via.
+ */
+type PresentedCredential =
+  | { state: 'none' }
+  | { state: 'invalid' }
+  | { state: 'presented'; token: string };
+
+function presentedCredential(
+  args: Record<string, unknown>,
+  ctx: ToolCallContext,
+): PresentedCredential {
+  const values: string[] = [];
+  if (ctx.authorization !== null) {
+    const match = /^Bearer (.+)$/.exec(ctx.authorization.trim());
+    values.push(match ? match[1].trim() : '');
+  }
+  for (const key of ['mcpToken', 'memberToken'] as const) {
+    const value = args[key];
+    if (value === undefined) continue;
+    if (typeof value !== 'string' || value === '') return { state: 'invalid' };
+    values.push(value);
+  }
+  if (values.length === 0) return { state: 'none' };
+  if (values.some((v) => v === '' || v !== values[0])) return { state: 'invalid' };
+  return { state: 'presented', token: values[0] };
+}
+
 async function authenticate(
   deps: McpDeps,
   args: Record<string, unknown>,
   ctx: ToolCallContext,
 ): Promise<AuthResult> {
-  let headerToken: string | null = null;
-  if (ctx.authorization !== null) {
-    const match = /^Bearer (.+)$/.exec(ctx.authorization.trim());
-    headerToken = match ? match[1].trim() : '';
-  }
-  const argToken = args['memberToken'];
-  // Credencial presente mas malformada conta como inválida (401 genérico,
-  // sem distinguir) — nunca como ausência que libera outra via.
   const unauthorized = async (): Promise<AuthResult> => ({
     ok: false,
-    outcome: await protocolRejection(deps, ctx, { kind: 'unauthorized' }),
+    outcome: await protocolRejection(deps, ctx, { kind: 'unauthorized', authKind: 'none' }),
   });
-  if (argToken !== undefined && (typeof argToken !== 'string' || argToken === '')) {
-    return unauthorized();
+  const presented = presentedCredential(args, ctx);
+  if (presented.state !== 'presented') return unauthorized();
+  const { token } = presented;
+  // Roteamento por prefixo (REQ-HARD-01/14): `mcp_` só busca em
+  // mcp_tokens; fora do formato é o mesmo 401 genérico, contando no
+  // limite de protocolo. Sem prefixo é o caminho do token de membro,
+  // aceito durante a janela de deprecação (REQ-HARD-19).
+  if (looksLikeMcpToken(token)) {
+    if (!isMcpTokenFormat(token)) return unauthorized();
+    const mcp = await deps.authMcpToken(token);
+    if (!mcp) return unauthorized();
+    return {
+      ok: true,
+      coupleId: mcp.coupleId,
+      person: mcp.person,
+      authKind: 'mcp',
+      scopes: mcp.scopes,
+      tokenId: mcp.tokenId,
+    };
   }
-  if (headerToken !== null && argToken !== undefined && headerToken !== argToken) {
-    // Header e argumento divergentes: recusar, nunca escolher em silêncio.
-    return unauthorized();
-  }
-  const token = headerToken ?? (argToken as string | undefined) ?? null;
-  if (!token) return unauthorized();
   const member = await deps.authMember(token, ctx.ip);
   if (!member) return unauthorized();
-  return { ok: true, coupleId: member.coupleId, person: member.person };
+  return {
+    ok: true,
+    coupleId: member.coupleId,
+    person: member.person,
+    authKind: 'member',
+    scopes: null,
+    tokenId: null,
+  };
 }
 
 async function checkLimit(
@@ -310,7 +392,7 @@ function unknownArgError(
 ): ToolOutcome | null {
   const def = toolDef(toolName);
   if (!def) return null;
-  const allowed = new Set<string>([...def.args, ...(def.authenticated ? ['memberToken'] : [])]);
+  const allowed = new Set<string>([...def.args, 'memberToken', 'mcpToken']);
   for (const key of Object.keys(args)) {
     if (!allowed.has(key)) {
       // Sem ecoar a chave recebida: lista só os argumentos aceitos,
@@ -573,7 +655,123 @@ function buildItem(
   return { item: clean, changed: true };
 }
 
+// ---- Confirmação, simulação e conflito otimista (REQ-HARD-23..27) ----
+
+/** Nome legível do item para o preview (título/nome/destino). */
+function itemLabel(item: SyncItem): string {
+  for (const key of ['title', 'name', 'destination']) {
+    const value = item[key];
+    if (typeof value === 'string' && value !== '') return value;
+  }
+  return item.id;
+}
+
+interface ConfirmationArgs {
+  confirmado: boolean;
+  simular: boolean;
+  esperadoAtualizadoEm?: number;
+}
+
+/** Valida confirmado/simular/esperadoAtualizadoEm (tipos estritos). */
+function parseConfirmationArgs(
+  args: Record<string, unknown>,
+): ConfirmationArgs | ToolOutcome {
+  for (const key of ['confirmado', 'simular'] as const) {
+    if (args[key] !== undefined && typeof args[key] !== 'boolean') {
+      return toolError(`campo "${key}" inválido: esperado true ou false. Nada foi escrito.`);
+    }
+  }
+  const esperado = args['esperadoAtualizadoEm'];
+  if (
+    esperado !== undefined &&
+    (typeof esperado !== 'number' || !Number.isFinite(esperado) || esperado < 0)
+  ) {
+    return toolError(
+      'campo "esperadoAtualizadoEm" inválido: esperado o updatedAt (número) lido em colecao_listar. Nada foi escrito.',
+    );
+  }
+  return {
+    confirmado: args['confirmado'] === true,
+    simular: args['simular'] === true,
+    esperadoAtualizadoEm: esperado as number | undefined,
+  };
+}
+
+function isConfirmationOutcome(
+  value: ConfirmationArgs | ToolOutcome,
+): value is ToolOutcome {
+  return 'kind' in value;
+}
+
+/**
+ * Conflito otimista (REQ-HARD-27): o item mudou desde a leitura do
+ * agente. Nada é escrito; o erro devolve o snapshot atual (sem
+ * fieldAt) para reler e decidir com o humano.
+ */
+function conflictOutcome(
+  collection: CollectionKey,
+  existing: SyncItem,
+  esperadoAtualizadoEm: number | undefined,
+): ToolOutcome | null {
+  if (esperadoAtualizadoEm === undefined) return null;
+  if (stamp(existing) === esperadoAtualizadoEm) return null;
+  return toolError(
+    `conflito: o item "${itemLabel(existing)}" da coleção "${collection}" mudou desde a sua leitura ` +
+      `(esperadoAtualizadoEm ${esperadoAtualizadoEm}, atual ${stamp(existing)}). Nada foi escrito. ` +
+      'Releia o estado atual abaixo e decida com o humano antes de tentar de novo. ' +
+      `Estado atual: ${JSON.stringify(publicItem(existing))}`,
+  );
+}
+
+const CONFIRM_INSTRUCTION =
+  'Nada foi escrito. Mostre este preview ao humano, peça a confirmação dele e só então ' +
+  'repita a chamada com confirmado: true. (confirmado é fricção e auditoria: o servidor ' +
+  'não prova que um humano confirmou.)';
+
+/** Erro de confirmação ausente com preview (REQ-HARD-23). */
+function confirmationRequired(preview: Record<string, unknown>): ToolOutcome {
+  return toolError(
+    `confirmação necessária: esta operação é destrutiva ou financeira. ${CONFIRM_INSTRUCTION} ` +
+      `Preview: ${JSON.stringify(preview)}`,
+  );
+}
+
 // ---- Tools ----
+
+/**
+ * Bootstrap (REQ-HARD-14b/21): credencial apresentada é ignorada para
+ * autorizar — criar/entrar não exigem credencial — mas quem já
+ * apresentou um token MCP nunca recebe token de membro de volta
+ * (agente não ganha credencial total pelo bootstrap). Divergência
+ * entre header e argumentos continua sendo 401 genérico.
+ */
+function bootstrapSuppressesMemberToken(
+  args: Record<string, unknown>,
+  ctx: ToolCallContext,
+): boolean | 'invalid' {
+  const presented = presentedCredential(args, ctx);
+  if (presented.state === 'invalid') return 'invalid';
+  return presented.state === 'presented' && looksLikeMcpToken(presented.token);
+}
+
+function bootstrapStructured(
+  data: Record<string, unknown>,
+  person: unknown,
+  suppressMemberToken: boolean,
+): Record<string, unknown> {
+  const structured: Record<string, unknown> = {
+    ...data,
+    person,
+    aviso: TOKEN_AVICE,
+  };
+  if (suppressMemberToken) delete structured['memberToken'];
+  return structured;
+}
+
+const BOOTSTRAP_CAP_MESSAGE =
+  'esta pessoa já tem 10 tokens MCP ativos (teto por pessoa). Nada foi emitido: ' +
+  'peça ao humano para revogar um token na faixa Central do app (seção Agentes (MCP)) ' +
+  'e tente de novo.';
 
 async function centralCriar(
   deps: McpDeps,
@@ -582,6 +780,10 @@ async function centralCriar(
 ): Promise<ToolOutcome> {
   const unknown = unknownArgError('central_criar', args);
   if (unknown) return protocolRejection(deps, ctx, unknown);
+  const suppress = bootstrapSuppressesMemberToken(args, ctx);
+  if (suppress === 'invalid') {
+    return protocolRejection(deps, ctx, { kind: 'unauthorized', authKind: 'none' });
+  }
   const result = await deps.createCouple(args['person'], ctx.ip);
   if (result.kind === 'rate_limited') return { kind: 'rate_limited' };
   if (result.kind === 'invalid') {
@@ -591,10 +793,12 @@ async function centralCriar(
       toolError('campo "person" inválido: esperado "leonardo" ou "julia".'),
     );
   }
+  if (result.kind === 'conflict') return toolError(BOOTSTRAP_CAP_MESSAGE);
   if (result.kind !== 'ok' || !result.data) return { kind: 'internal' };
   return {
     kind: 'ok',
-    structured: { ...result.data, person: args['person'], aviso: TOKEN_AVICE },
+    authKind: 'none',
+    structured: bootstrapStructured(result.data, args['person'], suppress),
   };
 }
 
@@ -605,6 +809,10 @@ async function centralEntrar(
 ): Promise<ToolOutcome> {
   const unknown = unknownArgError('central_entrar', args);
   if (unknown) return protocolRejection(deps, ctx, unknown);
+  const suppress = bootstrapSuppressesMemberToken(args, ctx);
+  if (suppress === 'invalid') {
+    return protocolRejection(deps, ctx, { kind: 'unauthorized', authKind: 'none' });
+  }
   const result = await deps.joinCouple(args['code'], args['person'], ctx.ip);
   if (result.kind === 'rate_limited') return { kind: 'rate_limited' };
   if (result.kind === 'invalid') {
@@ -628,10 +836,12 @@ async function centralEntrar(
   if (result.kind === 'not_found') {
     return toolError('central não encontrada ou código expirado');
   }
+  if (result.kind === 'conflict') return toolError(BOOTSTRAP_CAP_MESSAGE);
   if (result.kind !== 'ok' || !result.data) return { kind: 'internal' };
   return {
     kind: 'ok',
-    structured: { ...result.data, person: args['person'], aviso: TOKEN_AVICE },
+    authKind: 'none',
+    structured: bootstrapStructured(result.data, args['person'], suppress),
   };
 }
 
@@ -672,23 +882,85 @@ async function dispatchToolInner(
 
   const auth = await authenticate(deps, args, ctx);
   if (!auth.ok) return auth.outcome;
-  const { coupleId, person } = auth;
+  const outcome = await dispatchAuthenticated(deps, name, args, auth);
+  return { ...outcome, authKind: auth.authKind };
+}
 
-  const isRead = name === 'central_resumo' || name === 'colecao_listar' || name === 'casamento_resumo';
+type Authenticated = Extract<AuthResult, { ok: true }>;
+
+async function dispatchAuthenticated(
+  deps: McpDeps,
+  name: string,
+  args: Record<string, unknown>,
+  auth: Authenticated,
+): Promise<ToolOutcome> {
+  const { coupleId, person } = auth;
+  const required = requiredScopeForTool(name);
+  const isRead = required === 'leitura';
+  const max = isRead ? MCP_READ_LIMIT_PER_HOUR : MCP_WRITE_LIMIT_PER_HOUR;
+  // Limite por token MCP além do por central (REQ-HARD-17): os dois
+  // precisam passar, para N tokens não multiplicarem a quota da
+  // central. A chave leva o id público da linha, nunca valor/hash.
+  // Rejeição por escopo/confirmação conta aqui, porque o limite é
+  // cobrado antes do gate — tentativa negada não fica de graça.
+  if (auth.authKind === 'mcp' && auth.tokenId !== null) {
+    const tokenLimited = await checkLimit(
+      deps,
+      isRead ? `mcp-read|tok:${auth.tokenId}` : `mcp-write|tok:${auth.tokenId}`,
+      max,
+    );
+    if (tokenLimited) return tokenLimited;
+  }
   const limited = await checkLimit(
     deps,
     isRead ? `mcp-read|${coupleId}` : `mcp-write|${coupleId}`,
-    isRead ? MCP_READ_LIMIT_PER_HOUR : MCP_WRITE_LIMIT_PER_HOUR,
+    max,
   );
   if (limited) return limited;
-  // Argumento desconhecido com credencial válida conta no limite por
-  // central acima (não fica de graça); sem credencial, quem conta é o
-  // limite de protocolo, no authenticate/bootstrap.
+  // Argumento desconhecido com credencial válida conta nos limites
+  // acima (não fica de graça); sem credencial, quem conta é o limite
+  // de protocolo, no authenticate/bootstrap.
   const unknown = unknownArgError(name, args);
   if (unknown) return unknown;
+  // Gate de escopo (REQ-HARD-13/14): credencial válida sem permissão
+  // é erro de execução nomeando o escopo que falta — não é 401, para
+  // o agente pedir token novo ao humano em vez de tentar de novo.
+  // Token de membro (janela) tem os poderes atuais, inclusive código.
+  if (auth.authKind === 'mcp') {
+    const scopes = auth.scopes ?? new Set<McpScope>();
+    if (required === 'member-only' || required === null) {
+      return {
+        kind: 'scope_denied',
+        message:
+          `a tool "${name}" é member-only (só token de membro, fora de qualquer escopo ` +
+          'MCP — nem leitura, nem escrita): gerar código de convite é ato do humano no ' +
+          'app (faixa Central). Nada foi feito.',
+      };
+    }
+    if (!hasScope(scopes, required)) {
+      return {
+        kind: 'scope_denied',
+        message:
+          `escopo insuficiente: a tool "${name}" exige o escopo "${required}" e este token MCP não o tem ` +
+          '(escrita implica leitura). Peça ao humano para emitir um token novo na faixa Central ' +
+          'do app (seção Agentes (MCP)). Nada foi lido nem escrito.',
+      };
+    }
+  }
 
   switch (name) {
     case 'central_codigo_novo': {
+      // Confirmação server-side sempre (REQ-HARD-23): gerar código
+      // invalida o convite anterior. Token MCP nem chega aqui (gate
+      // de escopo member-only acima).
+      const confirmation = parseConfirmationArgs(args);
+      if (isConfirmationOutcome(confirmation)) return confirmation;
+      if (!confirmation.confirmado) {
+        return confirmationRequired({
+          acao: 'gerar código de convite novo',
+          efeito: 'o código anterior deixa de valer na hora; tokens existentes não mudam',
+        });
+      }
       // O limite de 10/hora por central mora no núcleo compartilhado
       // com o REST (regenerate-code): um contador só, os dois
       // transportes contam nele e nenhum vira desvio do outro.
@@ -756,6 +1028,8 @@ async function dispatchToolInner(
     case 'item_adicionar': {
       const collection = parseCollection(args);
       if (isOutcome(collection)) return collection;
+      const confirmation = parseConfirmationArgs(args);
+      if (isConfirmationOutcome(confirmation)) return confirmation;
       const vote = parseVoteNote(collection, args);
       if (isVoteOutcome(vote)) return vote;
       if (!isRecord(args['campos'])) {
@@ -787,17 +1061,71 @@ async function dispatchToolInner(
       }
       const built = buildItem(deps, collection, existing, id, args['campos'], vote, person, 'create');
       if (built.error || !built.item) return toolError(built.error ?? 'item inválido.');
+      // Gate no upsert (lote corretivo do Judge, ressalva ao
+      // REQ-HARD-24): adicionar sobre registro EXISTENTE (wedding/
+      // incomes) é edição disfarçada — se o patch toca campo
+      // financeiro ou limpa campo, vale o mesmo comportamento do
+      // item_editar: sem confirmado, preview e nada escrito;
+      // simular devolve o preview como sucesso. Criação nova segue
+      // sem confirmação (reversível removendo). Voto/nota da própria
+      // pessoa não disparam o gate (exceção registrada: minhaNota
+      // null limpa só a própria nota).
+      if (existing || confirmation.simular) {
+        const alteracoes: Record<string, { atual: unknown; novo: unknown }> = {};
+        for (const key of Object.keys(args['campos'])) {
+          alteracoes[key] = {
+            atual: existing?.[key] ?? null,
+            novo: built.item[key] ?? null,
+          };
+        }
+        const preview: Record<string, unknown> = {
+          acao: existing ? 'editar item via upsert (item_adicionar)' : 'adicionar item',
+          collection,
+          id,
+          titulo: existing ? itemLabel(existing) : itemLabel(built.item),
+          alteracoes,
+        };
+        // Simulação vence, mesmo com confirmado presente (REQ-HARD-24).
+        if (confirmation.simular) {
+          const current = existing ?? built.item;
+          return {
+            kind: 'ok',
+            structured: {
+              collection,
+              created: false,
+              item: publicItem(current),
+              atualizadoEm: stamp(current),
+              simulacao: true,
+              preview,
+            },
+          };
+        }
+        if (
+          existing &&
+          editRequiresConfirmation(collection, args['campos']) &&
+          !confirmation.confirmado
+        ) {
+          return confirmationRequired(preview);
+        }
+      }
       if (built.changed) {
         await writeItem(deps, coupleId, state, collection, built.item);
       }
       return {
         kind: 'ok',
-        structured: { collection, created: !existing, item: publicItem(built.item) },
+        structured: {
+          collection,
+          created: !existing,
+          item: publicItem(built.item),
+          atualizadoEm: stamp(built.item),
+        },
       };
     }
     case 'item_editar': {
       const collection = parseCollection(args);
       if (isOutcome(collection)) return collection;
+      const confirmation = parseConfirmationArgs(args);
+      if (isConfirmationOutcome(confirmation)) return confirmation;
       const vote = parseVoteNote(collection, args);
       if (isVoteOutcome(vote)) return vote;
       const campos = args['campos'] === undefined ? {} : args['campos'];
@@ -839,19 +1167,77 @@ async function dispatchToolInner(
           'campo "month" não muda na edição da renda (é a identidade do registro). Nada foi escrito.',
         );
       }
+      if (existing) {
+        const conflict = conflictOutcome(collection, existing, confirmation.esperadoAtualizadoEm);
+        if (conflict) return conflict;
+      }
       const built = buildItem(deps, collection, existing, id, campos, vote, person, 'edit');
       if (built.error || !built.item) return toolError(built.error ?? 'item inválido.');
+      // Preview campo a campo (atual → novo) a partir do estado lido
+      // e do item construído — sem query nova (DESIGN D7).
+      const alteracoes: Record<string, { atual: unknown; novo: unknown }> = {};
+      for (const key of Object.keys(campos)) {
+        alteracoes[key] = {
+          atual: existing?.[key] ?? null,
+          novo: built.item[key] ?? null,
+        };
+      }
+      if (vote.marcadoPorMim !== undefined) {
+        alteracoes['marcadoPorMim'] = {
+          atual: existing?.wantedBy?.includes(person) ?? false,
+          novo: vote.marcadoPorMim,
+        };
+      }
+      if (vote.minhaNota !== undefined) {
+        const field = person === 'leonardo' ? 'ratingLeonardo' : 'ratingJulia';
+        alteracoes['minhaNota'] = { atual: existing?.[field] ?? null, novo: vote.minhaNota };
+      }
+      const preview: Record<string, unknown> = {
+        acao: 'editar item',
+        collection,
+        id,
+        titulo: existing ? itemLabel(existing) : id,
+        alteracoes,
+      };
+      // Simulação vence, mesmo com confirmado presente (REQ-HARD-24).
+      if (confirmation.simular) {
+        const current = existing ?? built.item;
+        return {
+          kind: 'ok',
+          structured: {
+            collection,
+            changed: false,
+            item: publicItem(current),
+            atualizadoEm: stamp(current),
+            simulacao: true,
+            preview,
+          },
+        };
+      }
+      if (
+        editRequiresConfirmation(collection, campos) &&
+        !confirmation.confirmado
+      ) {
+        return confirmationRequired(preview);
+      }
       if (built.changed) {
         await writeItem(deps, coupleId, state, collection, built.item);
       }
       return {
         kind: 'ok',
-        structured: { collection, changed: built.changed === true, item: publicItem(built.item) },
+        structured: {
+          collection,
+          changed: built.changed === true,
+          item: publicItem(built.item),
+          atualizadoEm: stamp(built.item),
+        },
       };
     }
     case 'item_remover': {
       const collection = parseCollection(args);
       if (isOutcome(collection)) return collection;
+      const confirmation = parseConfirmationArgs(args);
+      if (isConfirmationOutcome(confirmation)) return confirmation;
       if (collection === 'wedding') {
         return toolError(
           'a configuração do casamento não é removível. Para limpar a data, use item_editar ' +
@@ -869,6 +1255,22 @@ async function dispatchToolInner(
           `item não encontrado na coleção "${collection}" desta central. Nada foi escrito.`,
         );
       }
+      const conflict = conflictOutcome(collection, existing, confirmation.esperadoAtualizadoEm);
+      if (conflict) return conflict;
+      const preview: Record<string, unknown> = {
+        acao: 'remover item',
+        collection,
+        id,
+        titulo: itemLabel(existing),
+        item: publicItem(existing),
+      };
+      if (confirmation.simular) {
+        return {
+          kind: 'ok',
+          structured: { collection, id, removed: false, simulacao: true, preview },
+        };
+      }
+      if (!confirmation.confirmado) return confirmationRequired(preview);
       await removeItem(deps, coupleId, state, collection, existing, deps.now());
       return { kind: 'ok', structured: { collection, id, removed: true } };
     }

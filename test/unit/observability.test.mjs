@@ -89,7 +89,7 @@ describe('métrica (Analytics Engine)', () => {
     const ctx = newRequestContext(UUID, 'sync', 'PUT', 1000);
     ctx.counts = { titles: 2, roles: 1, deleted: 3, payloadBytes: 500 };
     const point = buildMetricDataPoint(ctx, 200, 1250);
-    assert.deepEqual(point.blobs, ['sync', 'PUT', '2xx', 'push']);
+    assert.deepEqual(point.blobs, ['sync', 'PUT', '2xx', 'push', 'none']);
     assert.deepEqual(point.doubles, [250, 500, 2, 1, 3, 200]);
     assert.deepEqual(point.indexes, ['sync']);
   });
@@ -145,12 +145,33 @@ describe('sintético de API (alerta em falha simulada)', () => {
       if (url.endsWith('/api/health')) return fakeResponse(200, { ok: true, d1: 'ok' }, corr);
       if (url.endsWith('/api/couple')) return fakeResponse(201, { code: 'ABCD2345', memberToken: 't1' }, corr);
       if (url.endsWith('/api/couple/join')) return fakeResponse(200, { memberToken: 't2' }, corr);
+      if (url.endsWith('/api/mcp-tokens') && opts.method === 'POST') {
+        return fakeResponse(201, { id: 'mt1', token: `mcp_${'A'.repeat(43)}` }, corr);
+      }
+      if (url.includes('/api/mcp-tokens/') && opts.method === 'DELETE') {
+        return fakeResponse(204, {}, corr);
+      }
+      if (url.endsWith('/mcp')) {
+        const name = JSON.parse(opts.body).params.name;
+        const auth = opts.headers.Authorization ?? '';
+        if (!auth.includes('mcp_')) return fakeResponse(401, {}, corr);
+        return fakeResponse(
+          200,
+          { result: { isError: name === 'item_adicionar' } },
+          corr,
+        );
+      }
       if (opts.method === 'PUT') return fakeResponse(200, { titles: [] }, corr);
       return fakeResponse(200, { titles: [{ id: JSON.parse(opts.body ?? '{}').id ?? undefined }] }, corr);
     };
     // O pull precisa devolver o id do push: captura via closure simples.
     let pushedId = null;
+    let mcpRevoked = false;
     const fetchFn2 = async (url, opts) => {
+      if (url.includes('/api/mcp-tokens/') && opts.method === 'DELETE') mcpRevoked = true;
+      if (url.endsWith('/mcp') && mcpRevoked) {
+        return fakeResponse(401, {}, opts.headers['X-Correlation-Id']);
+      }
       if (opts.method === 'PUT') pushedId = JSON.parse(opts.body).titles[0].id;
       const res = await fetchFn(url, opts);
       if (url.endsWith('/api/sync') && opts.method === 'GET') {
@@ -223,5 +244,25 @@ describe('rota /mcp na observabilidade (REQ-MCP-34/35)', () => {
     assert.equal(event.mcpTool, 'central_resumo');
     assert.equal(classifyOutcome('mcp', 'POST', 200, 'tool_error'), 'mcp_tool_error');
     assert.equal(classifyOutcome('mcp', 'POST', 401, 'unauthorized'), 'unauthorized');
+  });
+
+  it('authKind e scope_denied entram no log/métrica sem segredo (REQ-HARD-30/31)', () => {
+    assert.equal(routeLabel('/api/mcp-tokens'), 'mcp_tokens');
+    assert.equal(routeLabel('/api/mcp-tokens/algum-id'), 'mcp_tokens');
+    assert.equal(classifyOutcome('mcp', 'POST', 200, 'scope_denied'), 'mcp_scope_denied');
+    const ctx = newRequestContext(UUID, 'mcp', 'POST', 1000);
+    ctx.mcpMethod = 'tools/call';
+    ctx.mcpTool = 'item_remover';
+    ctx.mcpOutcome = 'scope_denied';
+    ctx.authKind = 'mcp';
+    const event = buildLogEvent(ctx, 200, 1050);
+    assert.equal(event.outcome, 'mcp_scope_denied');
+    assert.equal(event.authKind, 'mcp');
+    const point = buildMetricDataPoint(ctx, 200, 1050);
+    assert.deepEqual(point.blobs, ['mcp', 'POST', '2xx', 'mcp_scope_denied', 'mcp']);
+    // authKind fora da lista fechada vira none, nunca ecoa entrada.
+    ctx.authKind = 'mcp_segredo';
+    assert.equal(buildLogEvent(ctx, 200, 1050).authKind, 'none');
+    assert.equal(buildMetricDataPoint(ctx, 200, 1050).blobs[4], 'none');
   });
 });

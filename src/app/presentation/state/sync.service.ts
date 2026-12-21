@@ -8,6 +8,11 @@ import {
 } from '@application/couple/couple-use-cases';
 import { SyncEngine } from '@application/sync/sync-engine';
 import { PersonId } from '@domain/catalog/person';
+import {
+  CreateMcpTokenInput,
+  CreatedMcpToken,
+  McpTokenInfo,
+} from '@domain/ports/couple.port';
 import { JoinSession } from '@domain/sync/join-flow';
 import { SyncMode, SyncStatus } from '@domain/sync/sync-decision';
 import { environment } from '../../../environments/environment';
@@ -135,6 +140,19 @@ export class SyncService {
    * de valer. Atualiza a sessão local para a tela mostrar o código novo. */
   async regenerateCode(): Promise<string> {
     return regenerateCodeUseCase(this.coupleDeps, this.session());
+  }
+
+  /** Gestão de tokens MCP de agente (só com sessão de membro). */
+  listMcpTokens(): Promise<McpTokenInfo[]> {
+    return this.couplePort.listMcpTokens();
+  }
+
+  createMcpToken(input: CreateMcpTokenInput): Promise<CreatedMcpToken> {
+    return this.couplePort.createMcpToken(input);
+  }
+
+  revokeMcpToken(id: string): Promise<void> {
+    return this.couplePort.revokeMcpToken(id);
   }
 
   async joinCouple(code: string, person: PersonId): Promise<void> {

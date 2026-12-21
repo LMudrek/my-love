@@ -75,6 +75,20 @@ import {
   normalizeInviteCode,
 } from './invite-code.ts';
 import {
+  MCP_TOKEN_CLEANUP_AFTER_MS,
+  MCP_TOKEN_CREATE_LIMIT_PER_HOUR,
+  MCP_TOKEN_DEFAULT_VALIDITY_DAYS,
+  MCP_TOKEN_LIST_LIMIT_PER_HOUR,
+  MCP_TOKEN_MAX_ACTIVE_PER_PERSON,
+  MCP_TOKEN_REVOKE_LIMIT_PER_HOUR,
+  generateMcpToken,
+  isMcpTokenFormat,
+  looksLikeMcpToken,
+  parseStoredScopes,
+  validateMcpTokenInput,
+  type McpScope,
+} from './mcp-token.ts';
+import {
   buildLogEvent,
   buildMetricDataPoint,
   correlationIdFrom,
@@ -93,10 +107,10 @@ const TOKEN_TTL_MS = 90 * 24 * 3600 * 1000;
 // Person/CollectionKey/SyncItem/SyncState/Tombstone e emptySyncState
 // moram em mcp-catalog.ts/mcp-tools.ts (fonte única com a camada MCP).
 
-function json(data: unknown, status = 200): Response {
+function json(data: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...headers },
   });
 }
 
@@ -418,6 +432,10 @@ async function authMember(
   ip: string,
 ): Promise<{ coupleId: string; person: Person } | null> {
   if (!token) return null;
+  // Token MCP nunca vale no funil REST (REQ-HARD-14e): o prefixo nem
+  // chega à busca em couple_members — proibição estrutural, não um
+  // `if` de escopo. Token MCP só autentica no /mcp (authMcpToken).
+  if (looksLikeMcpToken(token)) return null;
   const hash = await sha256Hex(token);
   const row = await db
     .prepare(
@@ -443,11 +461,322 @@ async function authMember(
   return { coupleId: row.couple_id, person: row.person };
 }
 
-async function authCouple(db: D1Database, req: Request): Promise<string | null> {
+async function authMemberFromRequest(
+  db: D1Database,
+  req: Request,
+): Promise<{ coupleId: string; person: Person } | null> {
   const header = req.headers.get('Authorization') ?? '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : '';
-  const member = await authMember(db, token, req.headers.get('CF-Connecting-IP') ?? 'unknown');
-  return member?.coupleId ?? null;
+  return authMember(db, token, req.headers.get('CF-Connecting-IP') ?? 'unknown');
+}
+
+// ---- Token MCP escopado (REQ-HARD-01..18) ----
+
+interface IssuedMcpToken {
+  id: string;
+  token: string;
+  label: string;
+  scopes: McpScope[];
+  person: Person;
+  createdAt: number;
+  expiresAt: number;
+}
+
+/** Tokens ativos (não revogados e não expirados) da pessoa. */
+async function countActiveMcpTokens(
+  db: D1Database,
+  coupleId: string,
+  person: Person,
+  now: number,
+): Promise<number> {
+  const row = await db
+    .prepare(
+      'SELECT COUNT(*) AS total FROM mcp_tokens ' +
+        'WHERE couple_id = ? AND person = ? AND revoked_at IS NULL AND expires_at > ?',
+    )
+    .bind(coupleId, person, now)
+    .first<{ total: number }>();
+  return row?.total ?? 0;
+}
+
+/**
+ * Emite um token MCP para a pessoa indicada, respeitando o teto de
+ * ativos por pessoa (REQ-HARD-09). Devolve null se o teto estourou —
+ * nada é criado. No D1 só o SHA-256 do token inteiro (REQ-HARD-06);
+ * o valor só existe nesta resposta. Validade fixa, sem renovação
+ * (REQ-HARD-04).
+ */
+async function issueMcpToken(
+  db: D1Database,
+  coupleId: string,
+  person: Person,
+  label: string,
+  scopes: McpScope[],
+  validityDays: number,
+): Promise<IssuedMcpToken | null> {
+  const now = Date.now();
+  const token = generateMcpToken();
+  const id = crypto.randomUUID();
+  const expiresAt = now + validityDays * 24 * 3600 * 1000;
+  // INSERT condicionado ao teto na mesma escrita: rajada paralela de
+  // emissões não fura o teto entre a contagem e o insert (o D1
+  // serializa a escrita; quem passa do teto insere 0 linhas).
+  const result = (await db
+    .prepare(
+      'INSERT INTO mcp_tokens ' +
+        '(id, couple_id, person, label, token_hash, scopes, created_at, expires_at, revoked_at, last_used_at) ' +
+        'SELECT ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL ' +
+        'WHERE (SELECT COUNT(*) FROM mcp_tokens WHERE couple_id = ? AND person = ? ' +
+        'AND revoked_at IS NULL AND expires_at > ?) < ?',
+    )
+    .bind(
+      id,
+      coupleId,
+      person,
+      label,
+      await sha256Hex(token),
+      scopes.join(','),
+      now,
+      expiresAt,
+      coupleId,
+      person,
+      now,
+      MCP_TOKEN_MAX_ACTIVE_PER_PERSON,
+    )
+    .run()) as { meta?: { changes?: number } } | null;
+  if (!result?.meta || result.meta.changes !== 1) return null;
+  return { id, token, label, scopes, person, createdAt: now, expiresAt };
+}
+
+/**
+ * Auth do token MCP no /mcp: busca pelo hash (coluna UNIQUE), nunca
+ * compara token cru. Revogado, expirado e inexistente são o mesmo
+ * null (401 genérico indistinguível). Escopo adulterado na linha cai
+ * fail-closed (parseStoredScopes). `last_used_at` atualiza no máximo
+ * 1×/hora (REQ-HARD-18); `last_ip` não é gravado para token MCP.
+ */
+async function authMcpToken(
+  db: D1Database,
+  token: string,
+): Promise<{
+  coupleId: string;
+  person: Person;
+  scopes: ReadonlySet<McpScope>;
+  tokenId: string;
+} | null> {
+  if (!isMcpTokenFormat(token)) return null;
+  const hash = await sha256Hex(token);
+  const row = await db
+    .prepare(
+      'SELECT id, couple_id, person, scopes, expires_at AS expiresAt, revoked_at AS revokedAt ' +
+        'FROM mcp_tokens WHERE token_hash = ?',
+    )
+    .bind(hash)
+    .first<{
+      id: string;
+      couple_id: string;
+      person: Person;
+      scopes: string;
+      expiresAt: number;
+      revokedAt: number | null;
+    }>();
+  if (!row) return null;
+  const now = Date.now();
+  if (row.revokedAt !== null) return null;
+  if (now > row.expiresAt) return null;
+  await db
+    .prepare(
+      'UPDATE mcp_tokens SET last_used_at = ? WHERE id = ? ' +
+        'AND (last_used_at IS NULL OR last_used_at < ?)',
+    )
+    .bind(now, row.id, now - 3600 * 1000)
+    .run();
+  return {
+    coupleId: row.couple_id,
+    person: row.person,
+    scopes: parseStoredScopes(row.scopes),
+    tokenId: row.id,
+  };
+}
+
+/**
+ * Limpeza oportunista sem cron (REQ-HARD-11): na emissão e na
+ * listagem, apaga linhas da própria central revogadas ou expiradas
+ * há mais de 30 dias, em query limitada. Nunca apaga token ativo nem
+ * linha de outra central; falha de limpeza não bloqueia a operação.
+ */
+async function cleanupMcpTokens(db: D1Database, coupleId: string): Promise<void> {
+  const cutoff = Date.now() - MCP_TOKEN_CLEANUP_AFTER_MS;
+  try {
+    await db
+      .prepare(
+        'DELETE FROM mcp_tokens WHERE id IN (' +
+          'SELECT id FROM mcp_tokens WHERE couple_id = ? AND ' +
+          '((revoked_at IS NOT NULL AND revoked_at < ?) OR expires_at < ?) LIMIT 100)',
+      )
+      .bind(coupleId, cutoff, cutoff)
+      .run();
+  } catch {
+    // Limpeza é oportunista: falhar aqui não bloqueia emissão/listagem.
+  }
+}
+
+const MCP_TOKEN_CAP_MESSAGE =
+  `teto de ${MCP_TOKEN_MAX_ACTIVE_PER_PERSON} tokens MCP ativos por pessoa atingido. ` +
+  'Revogue um token na faixa Central (seção Agentes (MCP)) antes de emitir outro.';
+
+/** POST /api/mcp-tokens — emissão só com token de membro, para si. */
+async function handleMcpTokenCreate(
+  db: D1Database,
+  req: Request,
+  member: { coupleId: string; person: Person },
+): Promise<Response> {
+  const raw = await req.text();
+  if (new TextEncoder().encode(raw).length > 4096) {
+    return json({ error: 'estado muito grande' }, 413);
+  }
+  let body: unknown = null;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    body = null;
+  }
+  const validated = validateMcpTokenInput(body);
+  if (!validated.ok) return json({ error: validated.message }, 400);
+  await cleanupMcpTokens(db, member.coupleId);
+  // Teto antes do limite de rajada: emissão além do teto é 409
+  // nomeando o teto (REQ-HARD-09), mesmo dentro da mesma hora em que
+  // os 10 foram emitidos; o limite de 10/hora pega o ciclo
+  // emitir→revogar→emitir em rajada.
+  const active = await countActiveMcpTokens(
+    db,
+    member.coupleId,
+    member.person,
+    Date.now(),
+  );
+  if (active >= MCP_TOKEN_MAX_ACTIVE_PER_PERSON) {
+    return json({ error: MCP_TOKEN_CAP_MESSAGE }, 409);
+  }
+  if (
+    !(await checkRateLimit(
+      db,
+      `mcp-token-create|${member.coupleId}`,
+      MCP_TOKEN_CREATE_LIMIT_PER_HOUR,
+      MCP_LIMIT_WINDOW_MS,
+    ))
+  ) {
+    return json({ error: 'muitas tentativas, tente mais tarde' }, 429);
+  }
+  // Pessoa e central são as do token de membro chamador; nenhum campo
+  // do corpo escolhe pessoa ou central (REQ-HARD-02).
+  const issued = await issueMcpToken(
+    db,
+    member.coupleId,
+    member.person,
+    validated.value.label,
+    validated.value.scopes,
+    validated.value.validityDays,
+  );
+  if (!issued) return json({ error: MCP_TOKEN_CAP_MESSAGE }, 409);
+  // Única vez que o valor aparece (REQ-HARD-05), sem cache.
+  return json(
+    {
+      id: issued.id,
+      token: issued.token,
+      label: issued.label,
+      scopes: issued.scopes,
+      person: issued.person,
+      createdAt: issued.createdAt,
+      expiresAt: issued.expiresAt,
+    },
+    201,
+    { 'Cache-Control': 'no-store' },
+  );
+}
+
+/** GET /api/mcp-tokens — tokens da central, sem valor nem hash. */
+async function handleMcpTokenList(
+  db: D1Database,
+  member: { coupleId: string; person: Person },
+): Promise<Response> {
+  if (
+    !(await checkRateLimit(
+      db,
+      `mcp-token-list|${member.coupleId}`,
+      MCP_TOKEN_LIST_LIMIT_PER_HOUR,
+      MCP_LIMIT_WINDOW_MS,
+    ))
+  ) {
+    return json({ error: 'muitas tentativas, tente mais tarde' }, 429);
+  }
+  await cleanupMcpTokens(db, member.coupleId);
+  const rows = await db
+    .prepare(
+      'SELECT id, label, scopes, person, created_at AS createdAt, expires_at AS expiresAt, ' +
+        'last_used_at AS lastUsedAt, revoked_at AS revokedAt ' +
+        'FROM mcp_tokens WHERE couple_id = ? ORDER BY created_at ASC, id ASC',
+    )
+    .bind(member.coupleId)
+    .all<{
+      id: string;
+      label: string;
+      scopes: string;
+      person: Person;
+      createdAt: number;
+      expiresAt: number;
+      lastUsedAt: number | null;
+      revokedAt: number | null;
+    }>();
+  return json({
+    tokens: rows.results.map((row) => ({
+      id: row.id,
+      label: row.label,
+      scopes: [...parseStoredScopes(row.scopes)],
+      person: row.person,
+      createdAt: row.createdAt,
+      expiresAt: row.expiresAt,
+      lastUsedAt: row.lastUsedAt,
+      revokedAt: row.revokedAt,
+    })),
+  });
+}
+
+/**
+ * DELETE /api/mcp-tokens/:id — revogação imediata (REQ-HARD-08).
+ * Qualquer pessoa da central revoga qualquer token da central; id
+ * inexistente ou de outra central é o mesmo 404 genérico. Revogar de
+ * novo é idempotente (204 sem mudar o revoked_at original).
+ */
+async function handleMcpTokenRevoke(
+  db: D1Database,
+  member: { coupleId: string; person: Person },
+  id: string,
+): Promise<Response> {
+  // Rate limit ANTES do check de existência (lote corretivo do
+  // Judge): id inexistente ou de outra central também conta, senão
+  // varredura de ids fica de graça e vira oráculo de enumeração.
+  if (
+    !(await checkRateLimit(
+      db,
+      `mcp-token-revoke|${member.coupleId}`,
+      MCP_TOKEN_REVOKE_LIMIT_PER_HOUR,
+      MCP_LIMIT_WINDOW_MS,
+    ))
+  ) {
+    return json({ error: 'muitas tentativas, tente mais tarde' }, 429);
+  }
+  const row = await db
+    .prepare('SELECT id FROM mcp_tokens WHERE id = ? AND couple_id = ?')
+    .bind(id, member.coupleId)
+    .first<{ id: string }>();
+  if (!row) return json({ error: 'não encontrado' }, 404);
+  await db
+    .prepare(
+      'UPDATE mcp_tokens SET revoked_at = ? WHERE id = ? AND couple_id = ? AND revoked_at IS NULL',
+    )
+    .bind(Date.now(), id, member.coupleId)
+    .run();
+  return new Response(null, { status: 204 });
 }
 
 function isPerson(value: unknown): value is Person {
@@ -463,6 +792,7 @@ async function createCoupleCore(
   db: D1Database,
   person: unknown,
   ip: string,
+  options: { mcpBootstrap?: boolean } = {},
 ): Promise<CoreResult> {
   if (!isPerson(person)) return { status: 400, kind: 'invalid' };
   // Rate limit (T23, AD-015): 50 creates por IP por hora → 429 no 51º.
@@ -495,11 +825,27 @@ async function createCoupleCore(
     )
     .bind(crypto.randomUUID(), coupleId, person, await sha256Hex(token), now, now + TOKEN_TTL_MS)
     .run();
-  return {
-    status: 201,
-    kind: 'ok',
-    data: { coupleId, code, codeExpiresAt: now + INVITE_CODE_TTL_MS, memberToken: token },
+  const data: Record<string, unknown> = {
+    coupleId,
+    code,
+    codeExpiresAt: now + INVITE_CODE_TTL_MS,
+    memberToken: token,
   };
+  if (options.mcpBootstrap) {
+    // Bootstrap MCP (REQ-HARD-21): token de agente leitura+escrita,
+    // 30 dias. Central nova tem 0 tokens da pessoa, o teto não morde.
+    const issued = await issueMcpToken(
+      db,
+      coupleId,
+      person,
+      'bootstrap-mcp',
+      ['leitura', 'escrita'],
+      MCP_TOKEN_DEFAULT_VALIDITY_DAYS,
+    );
+    if (!issued) return { status: 500, kind: 'error' };
+    data['mcpToken'] = issued.token;
+  }
+  return { status: 201, kind: 'ok', data };
 }
 
 async function handleCoupleCreate(db: D1Database, req: Request): Promise<Response> {
@@ -530,6 +876,7 @@ async function joinCoupleCore(
   rawCode: unknown,
   person: unknown,
   ip: string,
+  options: { mcpBootstrap?: boolean } = {},
 ): Promise<CoreResult> {
   const code = typeof rawCode === 'string' ? normalizeInviteCode(rawCode) : '';
   if (!isValidInviteCode(code) || !isPerson(person)) {
@@ -576,6 +923,22 @@ async function joinCoupleCore(
     await fail();
     return { status: 404, kind: 'not_found' };
   }
+  // Bootstrap MCP (REQ-HARD-21): o teto de tokens ativos da pessoa é
+  // conferido ANTES de emitir qualquer credencial — estourado, não
+  // sai token MCP nem token de membro de consolo.
+  let bootstrapToken: string | null = null;
+  if (options.mcpBootstrap) {
+    const issued = await issueMcpToken(
+      db,
+      couple.id,
+      person,
+      'bootstrap-mcp',
+      ['leitura', 'escrita'],
+      MCP_TOKEN_DEFAULT_VALIDITY_DAYS,
+    );
+    if (!issued) return { status: 409, kind: 'conflict' };
+    bootstrapToken = issued.token;
+  }
   const token = newToken();
   // B5: INSERT simples, sem ON CONFLICT(couple_id, person) — cada join
   // gera um token próprio e os tokens antigos da mesma pessoa continuam
@@ -588,7 +951,9 @@ async function joinCoupleCore(
     .bind(crypto.randomUUID(), couple.id, person, await sha256Hex(token), now, now + TOKEN_TTL_MS)
     .run();
   await db.prepare('DELETE FROM join_attempts WHERE code = ?').bind(attemptKey).run();
-  return { status: 200, kind: 'ok', data: { coupleId: couple.id, memberToken: token } };
+  const data: Record<string, unknown> = { coupleId: couple.id, memberToken: token };
+  if (bootstrapToken !== null) data['mcpToken'] = bootstrapToken;
+  return { status: 200, kind: 'ok', data };
 }
 
 async function handleCoupleJoin(db: D1Database, req: Request): Promise<Response> {
@@ -754,6 +1119,7 @@ async function handleMcpRoute(
     ctx.mcpMethod = 'other';
     ctx.mcpTool = 'none';
     ctx.mcpOutcome = 'protocol_error';
+    ctx.authKind = 'none';
     const res = json(
       { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'origem não permitida' } },
       403,
@@ -778,6 +1144,7 @@ async function handleMcpRoute(
     ctx.mcpMethod = 'other';
     ctx.mcpTool = 'none';
     ctx.mcpOutcome = 'protocol_error';
+    ctx.authKind = 'none';
     const res = json(
       { jsonrpc: '2.0', id: null, error: { code: -32601, message: 'método não permitido' } },
       405,
@@ -793,10 +1160,13 @@ async function handleMcpRoute(
       dispatch: (name, args, callCtx) =>
         dispatchTool(
           {
-            createCouple: (person, callIp) => createCoupleCore(env.DB, person, callIp),
-            joinCouple: (code, person, callIp) => joinCoupleCore(env.DB, code, person, callIp),
+            createCouple: (person, callIp) =>
+              createCoupleCore(env.DB, person, callIp, { mcpBootstrap: true }),
+            joinCouple: (code, person, callIp) =>
+              joinCoupleCore(env.DB, code, person, callIp, { mcpBootstrap: true }),
             regenerateCode: (coupleId) => regenerateCodeCore(env.DB, coupleId),
             authMember: (token, callIp) => authMember(env.DB, token, callIp),
+            authMcpToken: (token) => authMcpToken(env.DB, token),
             readState: (coupleId) => readState(env.DB, coupleId),
             mergeStates,
             writeStateDiff: (coupleId, before, after) =>
@@ -826,6 +1196,7 @@ async function handleMcpRoute(
   ctx.mcpMethod = result.mcpMethod;
   ctx.mcpTool = result.mcpTool;
   ctx.mcpOutcome = result.outcome;
+  ctx.authKind = result.authKind;
   return withMcpCors(result.response);
 }
 
@@ -846,9 +1217,32 @@ async function route(req: Request, env: Env, ctx: RequestContext): Promise<Respo
   if (url.pathname === '/api/couple/join' && req.method === 'POST') {
     return withCors(await handleCoupleJoin(env.DB, req), req);
   }
-  // A partir daqui, tudo exige token válido — antes de tocar o D1.
-  const coupleId = await measure(ctx, 'auth', Date.now, () => authCouple(env.DB, req));
-  if (!coupleId) return withCors(json({ error: 'não autorizado' }, 401), req);
+  // A partir daqui, tudo exige token de membro válido — antes de
+  // tocar o D1. Token MCP recebe o mesmo 401 genérico em qualquer
+  // rota REST, inclusive gestão de token (REQ-HARD-14c/e): o funil
+  // só conhece token de membro.
+  const member = await measure(ctx, 'auth', Date.now, () =>
+    authMemberFromRequest(env.DB, req),
+  );
+  if (!member) return withCors(json({ error: 'não autorizado' }, 401), req);
+  const coupleId = member.coupleId;
+
+  if (url.pathname === '/api/mcp-tokens' && req.method === 'POST') {
+    return withCors(await handleMcpTokenCreate(env.DB, req, member), req);
+  }
+  if (url.pathname === '/api/mcp-tokens' && req.method === 'GET') {
+    return withCors(await handleMcpTokenList(env.DB, member), req);
+  }
+  const mcpTokenId = /^\/api\/mcp-tokens\/([^/]+)$/.exec(url.pathname)?.[1];
+  if (mcpTokenId !== undefined && req.method === 'DELETE') {
+    let id = mcpTokenId;
+    try {
+      id = decodeURIComponent(mcpTokenId);
+    } catch {
+      // Id malformado cai no 404 genérico do handler.
+    }
+    return withCors(await handleMcpTokenRevoke(env.DB, member, id), req);
+  }
 
   if (url.pathname === '/api/couple/regenerate-code' && req.method === 'POST') {
     return withCors(await handleRegenerateCode(env.DB, coupleId), req);

@@ -28,8 +28,34 @@ const OUT_DIR = process.env.SYNTHETIC_OUT_DIR ?? 'synthetic-results';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+const API_URL =
+  process.env.SYNTHETIC_API_URL ?? 'https://central-do-casal-api.leoonardomudrek.workers.dev';
+
 async function checkOnce(browser, attempt) {
   const problems = [];
+  // Preflight CORS da revogação (lote corretivo do Judge): o front
+  // revoga token MCP com DELETE /api/mcp-tokens/:id do browser, então
+  // o Access-Control-Allow-Methods de produção precisa listar DELETE
+  // — sem ele o browser bloqueia a revogação antes de sair. Só
+  // leitura (OPTIONS), não consome rate limit de escrita.
+  try {
+    const preflight = await fetch(`${API_URL}/api/mcp-tokens/sintetico`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'https://my-love-4kk.pages.dev',
+        'Access-Control-Request-Method': 'DELETE',
+        'User-Agent': 'central-do-casal-synthetic/1.0',
+      },
+    });
+    const methods = preflight.headers.get('access-control-allow-methods') ?? '';
+    if (!methods.split(',').map((m) => m.trim()).includes('DELETE')) {
+      problems.push(
+        `preflight CORS sem DELETE em Access-Control-Allow-Methods (veio "${methods}"); revogação pelo browser quebraria`,
+      );
+    }
+  } catch (err) {
+    problems.push(`preflight CORS da API falhou: ${err.message}`);
+  }
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   const cspErrors = [];
   page.on('console', (msg) => {

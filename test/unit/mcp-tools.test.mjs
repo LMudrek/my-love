@@ -15,6 +15,20 @@ function makeWorld() {
   ]);
   const limits = new Map();
   const writes = [];
+  // Tokens MCP falsos: valor -> linha (casal, pessoa, escopos, id).
+  const mcpTokens = new Map();
+  let mcpSeq = 0;
+  const addMcpToken = ({ person = 'leonardo', scopes = ['leitura'], coupleId = 'central-a' } = {}) => {
+    mcpSeq += 1;
+    const token = `mcp_${String(mcpSeq).padStart(43, 'A')}`;
+    mcpTokens.set(token, {
+      coupleId,
+      person,
+      scopes: new Set(scopes),
+      tokenId: `tok-mcp-${mcpSeq}`,
+    });
+    return token;
+  };
   let seq = 0;
   let clock = 1_000_000;
   const deps = {
@@ -23,7 +37,13 @@ function makeWorld() {
         ? {
             status: 201,
             kind: 'ok',
-            data: { coupleId: 'central-nova', code: 'ABCD2345', codeExpiresAt: 999, memberToken: 'tok-novo' },
+            data: {
+              coupleId: 'central-nova',
+              code: 'ABCD2345',
+              codeExpiresAt: 999,
+              memberToken: 'tok-novo',
+              mcpToken: `mcp_${'B'.repeat(43)}`,
+            },
           }
         : { status: 400, kind: 'invalid' },
     joinCouple: async (code, person) => {
@@ -34,7 +54,11 @@ function makeWorld() {
         return { status: 400, kind: 'invalid' };
       }
       if (code === 'ABCD2345') {
-        return { status: 200, kind: 'ok', data: { coupleId: 'central-a', memberToken: 'tok-ju' } };
+        return {
+          status: 200,
+          kind: 'ok',
+          data: { coupleId: 'central-a', memberToken: 'tok-ju', mcpToken: `mcp_${'C'.repeat(43)}` },
+        };
       }
       return { status: 404, kind: 'not_found' };
     },
@@ -52,6 +76,7 @@ function makeWorld() {
       };
     },
     authMember: async (token) => members.get(token) ?? null,
+    authMcpToken: async (token) => mcpTokens.get(token) ?? null,
     readState: async (coupleId) => {
       if (!states.has(coupleId)) states.set(coupleId, emptySyncState());
       return JSON.parse(JSON.stringify(states.get(coupleId)));
@@ -84,6 +109,8 @@ function makeWorld() {
     states,
     limits,
     writes,
+    mcpTokens,
+    addMcpToken,
     advance: (ms) => {
       clock += ms;
     },
@@ -213,6 +240,7 @@ describe('escrita validada (REQ-MCP-19..24)', () => {
       collection: 'vendors',
       id,
       campos: { totalBRL: 200 },
+      confirmado: true,
     });
     assert.equal(edited.structured.changed, true);
     const after = world.states.get('central-a').vendors[0];
@@ -223,6 +251,7 @@ describe('escrita validada (REQ-MCP-19..24)', () => {
       collection: 'vendors',
       id,
       campos: { totalBRL: 200 },
+      confirmado: true,
     });
     assert.equal(noop.structured.changed, false);
     assert.equal(world.writes.length, writesBefore);
@@ -238,6 +267,7 @@ describe('escrita validada (REQ-MCP-19..24)', () => {
       collection: 'vendors',
       id: vendor.structured.item.id,
       campos: { dueDate: null, notes: '' },
+      confirmado: true,
     });
     const storedVendor = world.states.get('central-a').vendors[0];
     assert.equal(storedVendor.dueDate, null);
@@ -250,6 +280,7 @@ describe('escrita validada (REQ-MCP-19..24)', () => {
       collection: 'titles',
       id: title.structured.item.id,
       campos: { posterUrl: null },
+      confirmado: true,
     });
     assert.ok(!('posterUrl' in world.states.get('central-a').titles[0]));
   });
@@ -264,6 +295,7 @@ describe('escrita validada (REQ-MCP-19..24)', () => {
     const second = await world.call('item_adicionar', {
       collection: 'wedding',
       campos: { estimatedTotalBRL: 246655 },
+      confirmado: true,
     });
     assert.equal(second.structured.created, false);
     assert.equal(second.structured.item.date, '2028-08-19');
@@ -279,6 +311,7 @@ describe('escrita validada (REQ-MCP-19..24)', () => {
     const income = await world.call('item_adicionar', {
       collection: 'incomes',
       campos: { month: '2026-12', incomeJuliaBRL: 200 },
+      confirmado: true,
     });
     assert.equal(income.structured.created, false);
     assert.equal(income.structured.item.incomeLeonardoBRL, 100);
@@ -299,12 +332,20 @@ describe('escrita validada (REQ-MCP-19..24)', () => {
       campos: { name: 'Foto', status: 'cotando' },
     });
     const id = added.structured.item.id;
-    const removed = await world.call('item_remover', { collection: 'vendors', id });
+    const removed = await world.call('item_remover', {
+      collection: 'vendors',
+      id,
+      confirmado: true,
+    });
     assert.equal(removed.kind, 'ok');
     const state = world.states.get('central-a');
     assert.equal(state.vendors.length, 0);
     assert.deepEqual(state.deleted.map((d) => [d.id, d.kind]), [[id, 'vendor']]);
-    const again = await world.call('item_remover', { collection: 'vendors', id });
+    const again = await world.call('item_remover', {
+      collection: 'vendors',
+      id,
+      confirmado: true,
+    });
     assert.equal(again.kind, 'tool_error');
   });
 
@@ -375,6 +416,7 @@ describe('voto e nota só da pessoa do token (REQ-MCP-25)', () => {
       campos: {},
       marcadoPorMim: false,
       minhaNota: null,
+      confirmado: true,
     });
     assert.deepEqual(leoUnmarks.structured.item.wantedBy, ['julia']);
     assert.ok(!('ratingLeonardo' in leoUnmarks.structured.item));
@@ -448,10 +490,10 @@ describe('leitura, resumos e limites (REQ-MCP-16/26/27/28)', () => {
     const unauth = await world.call('central_codigo_novo', {}, null);
     assert.equal(unauth.kind, 'unauthorized');
     for (let i = 0; i < 10; i++) {
-      const ok = await world.call('central_codigo_novo');
+      const ok = await world.call('central_codigo_novo', { confirmado: true });
       assert.equal(ok.kind, 'ok', `chamada ${i + 1}`);
     }
-    const limited = await world.call('central_codigo_novo');
+    const limited = await world.call('central_codigo_novo', { confirmado: true });
     assert.equal(limited.kind, 'rate_limited');
   });
 
@@ -627,5 +669,393 @@ describe('lote corretivo pré-merge (tools)', () => {
     const outcome = await world.call('central_resumo');
     assert.equal(outcome.kind, 'internal');
     assert.ok(!JSON.stringify(outcome).includes('explodiu'));
+  });
+});
+
+describe('endurecimento: token MCP escopado (REQ-HARD-12..18)', () => {
+  it('leitura lê, não escreve e não gera código; escrita lê e escreve', async () => {
+    const world = makeWorld();
+    const leitura = world.addMcpToken({ scopes: ['leitura'] });
+    const escrita = world.addMcpToken({ scopes: ['escrita'] });
+
+    const resumo = await world.call('central_resumo', {}, leitura);
+    assert.equal(resumo.kind, 'ok');
+    assert.equal(resumo.authKind, 'mcp');
+    assert.equal(resumo.structured.person, 'leonardo');
+
+    for (const [tool, args] of [
+      ['item_adicionar', { collection: 'market', campos: { title: 'Café', status: 'para-comprar' } }],
+      ['item_editar', { collection: 'market', id: 'x', campos: { title: 'Chá' } }],
+      ['item_remover', { collection: 'market', id: 'x', confirmado: true }],
+      ['central_codigo_novo', { confirmado: true }],
+    ]) {
+      const denied = await world.call(tool, args, leitura);
+      assert.equal(denied.kind, 'scope_denied', tool);
+      assert.match(denied.message, /escopo|não está disponível/, tool);
+    }
+    assert.equal(world.writes.length, 0, 'escopo negado não escreve');
+
+    // Escrita implica leitura e escreve; mas código continua proibido.
+    const list = await world.call('colecao_listar', { collection: 'market' }, escrita);
+    assert.equal(list.kind, 'ok');
+    const added = await world.call(
+      'item_adicionar',
+      { collection: 'market', campos: { title: 'Café', status: 'para-comprar' } },
+      escrita,
+    );
+    assert.equal(added.kind, 'ok');
+    assert.equal(typeof added.structured.atualizadoEm, 'number');
+    const code = await world.call('central_codigo_novo', { confirmado: true }, escrita);
+    assert.equal(code.kind, 'scope_denied');
+  });
+
+  it('escopo vazio/adulterado é fail-closed: nenhuma tool de dados passa', async () => {
+    const world = makeWorld();
+    const semEscopo = world.addMcpToken({ scopes: [] });
+    for (const tool of ['central_resumo', 'colecao_listar', 'casamento_resumo']) {
+      const args = tool === 'colecao_listar' ? { collection: 'titles' } : {};
+      const denied = await world.call(tool, args, semEscopo);
+      assert.equal(denied.kind, 'scope_denied', tool);
+      assert.match(denied.message, /"leitura"/, tool);
+    }
+  });
+
+  it('token MCP inventado ou fora do formato é 401 genérico contando protocolo', async () => {
+    const world = makeWorld();
+    const invented = await world.call('central_resumo', {}, `mcp_${'Z'.repeat(43)}`);
+    assert.equal(invented.kind, 'unauthorized');
+    const malformed = await world.call('central_resumo', {}, 'mcp_curto');
+    assert.equal(malformed.kind, 'unauthorized');
+    assert.equal(world.limits.get('mcp-protocol|203.0.113.7'), 2);
+  });
+
+  it('dual-accept: membro continua na janela com authKind member', async () => {
+    const world = makeWorld();
+    const resumo = await world.call('central_resumo', {}, 'tok-leo');
+    assert.equal(resumo.kind, 'ok');
+    assert.equal(resumo.authKind, 'member');
+    const code = await world.call('central_codigo_novo', { confirmado: true }, 'tok-leo');
+    assert.equal(code.kind, 'ok');
+  });
+
+  it('credencial por argumento mcpToken/memberToken e divergência é 401', async () => {
+    const world = makeWorld();
+    const leitura = world.addMcpToken({ scopes: ['leitura'] });
+    const viaArg = await world.call('central_resumo', { mcpToken: leitura }, null);
+    assert.equal(viaArg.kind, 'ok');
+    const viaLegacyArg = await world.call('central_resumo', { memberToken: leitura }, null);
+    assert.equal(viaLegacyArg.kind, 'ok', 'memberToken aceita token MCP na janela');
+    const divergent = await world.call(
+      'central_resumo',
+      { mcpToken: leitura },
+      'tok-leo',
+    );
+    assert.equal(divergent.kind, 'unauthorized');
+    const divergentArgs = await world.call(
+      'central_resumo',
+      { mcpToken: leitura, memberToken: 'tok-leo' },
+      null,
+    );
+    assert.equal(divergentArgs.kind, 'unauthorized');
+    const same = await world.call('central_resumo', { mcpToken: leitura }, leitura);
+    assert.equal(same.kind, 'ok');
+  });
+
+  it('pessoa vinculada: token da Júlia vota e dá nota só como Júlia', async () => {
+    const world = makeWorld();
+    const julia = world.addMcpToken({ person: 'julia', scopes: ['escrita'] });
+    const added = await world.call(
+      'item_adicionar',
+      {
+        collection: 'titles',
+        campos: { title: 'Duna', status: 'assistido' },
+        marcadoPorMim: true,
+        minhaNota: 4,
+      },
+      julia,
+    );
+    assert.deepEqual(added.structured.item.wantedBy, ['julia']);
+    assert.equal(added.structured.item.ratingJulia, 4);
+    assert.ok(!('ratingLeonardo' in added.structured.item));
+    // Argumento tentando forjar pessoa é recusado sem efeito.
+    const forged = await world.call(
+      'item_editar',
+      {
+        collection: 'titles',
+        id: added.structured.item.id,
+        campos: {},
+        marcadoPorMim: true,
+        person: 'leonardo',
+      },
+      julia,
+    );
+    assert.equal(forged.kind, 'protocol_error');
+    const resumo = await world.call('central_resumo', {}, julia);
+    assert.equal(resumo.structured.person, 'julia');
+  });
+
+  it('limite por token além do por central; negação por escopo conta', async () => {
+    const world = makeWorld();
+    const leitura = world.addMcpToken({ scopes: ['leitura'] });
+    const tokenId = world.mcpTokens.get(leitura).tokenId;
+    const denied = await world.call(
+      'item_adicionar',
+      { collection: 'market', campos: { title: 'Café', status: 'para-comprar' } },
+      leitura,
+    );
+    assert.equal(denied.kind, 'scope_denied');
+    assert.equal(world.limits.get(`mcp-write|tok:${tokenId}`), 1);
+    assert.equal(world.limits.get('mcp-write|central-a'), 1);
+    // Token estourado: 429 mesmo com a central folgada.
+    world.limits.set(`mcp-read|tok:${tokenId}`, 600);
+    const limited = await world.call('central_resumo', {}, leitura);
+    assert.equal(limited.kind, 'rate_limited');
+    // Outro token da mesma central continua lendo.
+    const outro = world.addMcpToken({ scopes: ['leitura'] });
+    const ok = await world.call('central_resumo', {}, outro);
+    assert.equal(ok.kind, 'ok');
+  });
+
+  it('bootstrap devolve mcpToken; quem apresentou MCP não ganha memberToken', async () => {
+    const world = makeWorld();
+    const created = await world.call('central_criar', { person: 'leonardo' }, null);
+    assert.equal(created.kind, 'ok');
+    assert.match(created.structured.mcpToken, /^mcp_/);
+    assert.equal(created.structured.memberToken, 'tok-novo');
+    assert.match(created.structured.aviso, /mcpToken/);
+
+    const leitura = world.addMcpToken({ scopes: ['leitura'] });
+    const joined = await world.call(
+      'central_entrar',
+      { code: 'ABCD2345', person: 'julia' },
+      leitura,
+    );
+    assert.equal(joined.kind, 'ok');
+    assert.match(joined.structured.mcpToken, /^mcp_/);
+    assert.ok(!('memberToken' in joined.structured), 'agente não ganha credencial total');
+  });
+});
+
+describe('endurecimento: confirmado, simular e conflito (REQ-HARD-23..27)', () => {
+  async function seedVendor(world) {
+    const added = await world.call('item_adicionar', {
+      collection: 'vendors',
+      campos: { name: 'Foto', status: 'fechado', totalBRL: 16000, paidBRL: 4800 },
+    });
+    return added.structured.item;
+  }
+
+  it('remover sem confirmado não escreve e devolve preview; com, remove', async () => {
+    const world = makeWorld();
+    const item = await seedVendor(world);
+    const denied = await world.call('item_remover', { collection: 'vendors', id: item.id });
+    assert.equal(denied.kind, 'tool_error');
+    assert.match(denied.message, /confirmação necessária/);
+    assert.match(denied.message, /Foto/);
+    assert.match(denied.message, /confirmado: true/);
+    assert.equal(world.states.get('central-a').vendors.length, 1);
+    const removed = await world.call('item_remover', {
+      collection: 'vendors',
+      id: item.id,
+      confirmado: true,
+    });
+    assert.equal(removed.kind, 'ok');
+    assert.equal(world.states.get('central-a').vendors.length, 0);
+    assert.equal(world.states.get('central-a').deleted.length, 1);
+  });
+
+  it('editar financeiro ou limpar sem confirmado não escreve; comum escreve', async () => {
+    const world = makeWorld();
+    const item = await seedVendor(world);
+    const denied = await world.call('item_editar', {
+      collection: 'vendors',
+      id: item.id,
+      campos: { paidBRL: 5000 },
+    });
+    assert.equal(denied.kind, 'tool_error');
+    assert.match(denied.message, /"paidBRL":\{"atual":4800,"novo":5000\}/);
+    assert.equal(world.states.get('central-a').vendors[0].paidBRL, 4800);
+
+    const cleared = await world.call('item_editar', {
+      collection: 'vendors',
+      id: item.id,
+      campos: { notes: '' },
+    });
+    assert.equal(cleared.kind, 'tool_error');
+
+    const common = await world.call('item_editar', {
+      collection: 'vendors',
+      id: item.id,
+      campos: { name: 'Foto e vídeo' },
+    });
+    assert.equal(common.kind, 'ok');
+    assert.equal(typeof common.structured.atualizadoEm, 'number');
+  });
+
+  it('simular devolve preview como sucesso e nunca escreve', async () => {
+    const world = makeWorld();
+    const item = await seedVendor(world);
+    const writesBefore = world.writes.length;
+    const simEdit = await world.call('item_editar', {
+      collection: 'vendors',
+      id: item.id,
+      campos: { paidBRL: 5000 },
+      confirmado: true,
+      simular: true,
+    });
+    assert.equal(simEdit.kind, 'ok');
+    assert.equal(simEdit.structured.simulacao, true);
+    assert.equal(simEdit.structured.changed, false);
+    assert.equal(simEdit.structured.preview.alteracoes.paidBRL.novo, 5000);
+    const simRemove = await world.call('item_remover', {
+      collection: 'vendors',
+      id: item.id,
+      simular: true,
+    });
+    assert.equal(simRemove.kind, 'ok');
+    assert.equal(simRemove.structured.removed, false);
+    assert.equal(simRemove.structured.preview.titulo, 'Foto');
+    assert.equal(world.writes.length, writesBefore);
+    assert.equal(world.states.get('central-a').vendors[0].paidBRL, 4800);
+  });
+
+  it('upsert wedding financeiro ou date:null sem confirmado não escreve; com, escreve', async () => {
+    const world = makeWorld();
+    const created = await world.call('item_adicionar', {
+      collection: 'wedding',
+      campos: { date: '2028-08-19', estimatedTotalBRL: 100000 },
+    });
+    assert.equal(created.kind, 'ok', 'criação nova não pede confirmação');
+    assert.equal(created.structured.created, true);
+
+    const denied = await world.call('item_adicionar', {
+      collection: 'wedding',
+      campos: { estimatedTotalBRL: 246655 },
+    });
+    assert.equal(denied.kind, 'tool_error');
+    assert.match(denied.message, /confirmação necessária/);
+    assert.match(denied.message, /"estimatedTotalBRL":\{"atual":100000,"novo":246655\}/);
+    assert.equal(world.states.get('central-a').wedding[0].estimatedTotalBRL, 100000);
+
+    const clearDate = await world.call('item_adicionar', {
+      collection: 'wedding',
+      campos: { date: null },
+    });
+    assert.equal(clearDate.kind, 'tool_error');
+    assert.equal(world.states.get('central-a').wedding[0].date, '2028-08-19');
+
+    const sim = await world.call('item_adicionar', {
+      collection: 'wedding',
+      campos: { estimatedTotalBRL: 246655 },
+      simular: true,
+    });
+    assert.equal(sim.kind, 'ok');
+    assert.equal(sim.structured.simulacao, true);
+    assert.equal(sim.structured.preview.alteracoes.estimatedTotalBRL.novo, 246655);
+    assert.equal(world.states.get('central-a').wedding[0].estimatedTotalBRL, 100000);
+
+    const ok = await world.call('item_adicionar', {
+      collection: 'wedding',
+      campos: { estimatedTotalBRL: 246655 },
+      confirmado: true,
+    });
+    assert.equal(ok.kind, 'ok');
+    assert.equal(ok.structured.created, false);
+    assert.equal(world.states.get('central-a').wedding[0].estimatedTotalBRL, 246655);
+    assert.equal(world.states.get('central-a').wedding[0].date, '2028-08-19');
+  });
+
+  it('upsert incomes sem confirmado não escreve; criação nova e com confirmado escrevem', async () => {
+    const world = makeWorld();
+    const created = await world.call('item_adicionar', {
+      collection: 'incomes',
+      campos: { month: '2026-12', incomeLeonardoBRL: 100 },
+    });
+    assert.equal(created.kind, 'ok', 'criação nova não pede confirmação');
+    const denied = await world.call('item_adicionar', {
+      collection: 'incomes',
+      campos: { month: '2026-12', incomeJuliaBRL: 200 },
+    });
+    assert.equal(denied.kind, 'tool_error');
+    assert.match(denied.message, /confirmação necessária/);
+    assert.equal(world.states.get('central-a').incomes[0].incomeJuliaBRL ?? null, null);
+    const sim = await world.call('item_adicionar', {
+      collection: 'incomes',
+      campos: { month: '2026-12', incomeJuliaBRL: 200 },
+      confirmado: true,
+      simular: true,
+    });
+    assert.equal(sim.kind, 'ok');
+    assert.equal(sim.structured.simulacao, true);
+    assert.equal(world.states.get('central-a').incomes[0].incomeJuliaBRL ?? null, null);
+    const ok = await world.call('item_adicionar', {
+      collection: 'incomes',
+      campos: { month: '2026-12', incomeJuliaBRL: 200 },
+      confirmado: true,
+    });
+    assert.equal(ok.kind, 'ok');
+    assert.equal(world.states.get('central-a').incomes[0].incomeJuliaBRL, 200);
+    assert.equal(world.states.get('central-a').incomes[0].incomeLeonardoBRL, 100);
+  });
+
+  it('adicionar não pede confirmação, nem financeiro', async () => {
+    const world = makeWorld();
+    const added = await world.call('item_adicionar', {
+      collection: 'expenses',
+      campos: { title: 'Mercado', amountBRL: 100, date: '2026-12-21', who: 'casal' },
+    });
+    assert.equal(added.kind, 'ok');
+  });
+
+  it('codigo_novo sem confirmado não gera; com confirmado gera', async () => {
+    const world = makeWorld();
+    const denied = await world.call('central_codigo_novo', {});
+    assert.equal(denied.kind, 'tool_error');
+    assert.match(denied.message, /confirmação necessária/);
+    const ok = await world.call('central_codigo_novo', { confirmado: true });
+    assert.equal(ok.kind, 'ok');
+  });
+
+  it('conflito otimista não escreve e devolve snapshot; atual escreve; sem parâmetro LWW', async () => {
+    const world = makeWorld();
+    const item = await seedVendor(world);
+    const stale = await world.call('item_editar', {
+      collection: 'vendors',
+      id: item.id,
+      campos: { name: 'Outro nome' },
+      esperadoAtualizadoEm: item.updatedAt - 1,
+    });
+    assert.equal(stale.kind, 'tool_error');
+    assert.match(stale.message, /conflito/);
+    assert.match(stale.message, /Foto/);
+    assert.equal(world.states.get('central-a').vendors[0].name, 'Foto');
+
+    const fresh = await world.call('item_editar', {
+      collection: 'vendors',
+      id: item.id,
+      campos: { name: 'Outro nome' },
+      esperadoAtualizadoEm: item.updatedAt,
+    });
+    assert.equal(fresh.kind, 'ok');
+
+    const lww = await world.call('item_remover', {
+      collection: 'vendors',
+      id: item.id,
+      confirmado: true,
+    });
+    assert.equal(lww.kind, 'ok');
+  });
+
+  it('confirmado/simular com tipo errado é erro nomeando o campo', async () => {
+    const world = makeWorld();
+    const item = await seedVendor(world);
+    const bad = await world.call('item_remover', {
+      collection: 'vendors',
+      id: item.id,
+      confirmado: 'sim',
+    });
+    assert.equal(bad.kind, 'tool_error');
+    assert.match(bad.message, /"confirmado"/);
+    assert.equal(world.states.get('central-a').vendors.length, 1);
   });
 });

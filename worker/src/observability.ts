@@ -16,6 +16,7 @@ export type RouteLabel =
   | 'sync'
   | 'telemetry'
   | 'mcp'
+  | 'mcp_tokens'
   | 'other';
 
 const ROUTES: Record<string, RouteLabel> = {
@@ -31,6 +32,12 @@ const ROUTES: Record<string, RouteLabel> = {
 /** Rótulo de rota por allowlist — path cru nunca vai para log/métrica
  * (cardinalidade e privacidade: path pode conter dado do usuário). */
 export function routeLabel(pathname: string): RouteLabel {
+  // Gestão de token MCP (REQ-HARD-30): a rota com id
+  // (/api/mcp-tokens/:id) entra no mesmo rótulo fechado — o id cru
+  // nunca vai para log/métrica.
+  if (pathname === '/api/mcp-tokens' || pathname.startsWith('/api/mcp-tokens/')) {
+    return 'mcp_tokens';
+  }
   return ROUTES[pathname] ?? 'other';
 }
 
@@ -63,11 +70,23 @@ export type Outcome =
   | 'not_found'
   | 'mcp_ok'
   | 'mcp_tool_error'
+  | 'mcp_scope_denied'
   | 'mcp_protocol_error'
   | 'error';
 
 /** Resultado de negócio de uma chamada /mcp (REQ-MCP-35). */
-export type McpOutcome = 'ok' | 'tool_error' | 'protocol_error' | 'unauthorized' | 'rate_limited';
+export type McpOutcome =
+  | 'ok'
+  | 'tool_error'
+  | 'scope_denied'
+  | 'protocol_error'
+  | 'unauthorized'
+  | 'rate_limited';
+
+/** Tipo de credencial da chamada /mcp (REQ-HARD-20/31, lista fechada):
+ * alimenta a decisão de corte do token de membro no MCP. Nunca o
+ * valor, o hash ou o label do token. */
+export type AuthKind = 'member' | 'mcp' | 'none';
 
 const MCP_METHODS = new Set([
   'server/discover',
@@ -114,6 +133,7 @@ export function classifyOutcome(
   if (status === 413) return 'too_large';
   if (route === 'mcp') {
     if (mcpOutcome === 'ok') return 'mcp_ok';
+    if (mcpOutcome === 'scope_denied') return 'mcp_scope_denied';
     if (mcpOutcome === 'tool_error') return 'mcp_tool_error';
     if (mcpOutcome === 'protocol_error') return 'mcp_protocol_error';
     if (status >= 500) return 'error';
@@ -127,6 +147,10 @@ export function classifyOutcome(
   if (route === 'couple_regenerate') return status === 200 ? 'regenerated' : 'error';
   if (route === 'sync') return method === 'PUT' ? 'push' : 'pull';
   if (route === 'telemetry') return 'telemetry';
+  if (route === 'mcp_tokens') {
+    if (status === 404) return 'not_found';
+    return status >= 200 && status < 300 ? 'mcp_ok' : 'validation_error';
+  }
   return 'not_found';
 }
 
@@ -145,6 +169,8 @@ export interface RequestContext {
   mcpMethod?: string;
   mcpTool?: string;
   mcpOutcome?: McpOutcome;
+  /** Credencial da chamada /mcp (member|mcp|none, REQ-HARD-31). */
+  authKind?: AuthKind;
 }
 
 export function newRequestContext(
@@ -186,6 +212,7 @@ export interface LogEvent {
   clientEvents?: number;
   mcpMethod?: string;
   mcpTool?: string;
+  authKind?: AuthKind;
 }
 
 /**
@@ -214,6 +241,8 @@ export function buildLogEvent(
   if (ctx.route === 'mcp') {
     event.mcpMethod = mcpMethodLabel(ctx.mcpMethod ?? 'other');
     event.mcpTool = mcpToolLabel(ctx.mcpTool ?? 'none');
+    event.authKind =
+      ctx.authKind === 'member' || ctx.authKind === 'mcp' ? ctx.authKind : 'none';
   }
   return event;
 }
@@ -227,14 +256,25 @@ export interface MetricDataPoint {
 /**
  * Data point do Analytics Engine. Schema posicional fixo (documentado
  * em OBSERVABILITY.md — nunca reordenar, só acrescentar no fim):
- * blobs:   [route, method, statusClass, outcome]
+ * blobs:   [route, method, statusClass, outcome, authKind]
+ *          (authKind acrescentado no fim na fase de endurecimento do
+ *          MCP, REQ-HARD-20/31: member|mcp|none, para a decisão de
+ *          corte do token de membro ser tomada com dado)
  * doubles: [durationMs, payloadBytes, titles, roles, deleted, status]
  * indexes: [route] (chave de amostragem)
  */
 export function buildMetricDataPoint(ctx: RequestContext, status: number, finishedAt: number): MetricDataPoint {
   const outcome = classifyOutcome(ctx.route, ctx.method, status, ctx.mcpOutcome);
   return {
-    blobs: [ctx.route, ctx.method, `${Math.floor(status / 100)}xx`, outcome],
+    blobs: [
+      ctx.route,
+      ctx.method,
+      `${Math.floor(status / 100)}xx`,
+      outcome,
+      ctx.route === 'mcp' && (ctx.authKind === 'member' || ctx.authKind === 'mcp')
+        ? ctx.authKind
+        : 'none',
+    ],
     doubles: [
       Math.round((finishedAt - ctx.startedAt) * 10) / 10,
       ctx.counts?.payloadBytes ?? 0,
