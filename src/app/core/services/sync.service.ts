@@ -1,8 +1,14 @@
 import { effect, Injectable, inject, signal } from '@angular/core';
 import { environment } from '../../../environments/environment';
 import { PersonId } from '../../domain/catalog/person';
-import { normalizeInviteCode } from '../../domain/couple/invite-code';
-import { attemptJoin, JoinSession } from '../../domain/sync/join-flow';
+import {
+  CoupleDeps,
+  createCouple as createCoupleUseCase,
+  joinCouple as joinCoupleUseCase,
+  leaveCouple as leaveCoupleUseCase,
+  regenerateCode as regenerateCodeUseCase,
+} from '../../application/couple/couple-use-cases';
+import { JoinSession } from '../../domain/sync/join-flow';
 import { SyncMode, SyncStatus } from '../../domain/sync/sync-decision';
 import { CouplePort } from '../../domain/ports/couple.port';
 import { SessionStore } from '../../domain/ports/session-store.port';
@@ -11,7 +17,7 @@ import { WorkerCoupleAdapter } from '../../infrastructure/http/worker-couple.ada
 import { WorkerHttpClient } from '../../infrastructure/http/worker-http-client';
 import { WorkerSyncAdapter } from '../../infrastructure/http/worker-sync.adapter';
 import { LocalStorageSessionStore } from '../../infrastructure/storage/local-storage-session.store';
-import { SyncEngine } from '../cloud/sync-engine';
+import { SyncEngine } from '../../application/sync/sync-engine';
 import { TelemetryService } from '../observability/telemetry.service';
 import { StoreService } from './store.service';
 
@@ -31,8 +37,9 @@ type CoupleSession = JoinSession;
  * tentado de novo quando a rede volta (flag pendingSync).
  *
  * A máquina de estados do sync (quando dar push, dedup, eco do effect)
- * vive no SyncEngine puro (`core/cloud/sync-engine.ts`); este serviço é
- * só a casca que liga o motor ao StoreService, às portas e aos sinais.
+ * vive no caso de uso sync-now (`application/sync/sync-engine.ts`) e as
+ * intenções da central nos casos de uso de `application/couple/` (T15);
+ * este serviço é só a casca fina (T14) que liga motor, portas e sinais.
  */
 @Injectable({ providedIn: 'root' })
 export class SyncService {
@@ -112,54 +119,46 @@ export class SyncService {
     this.engine.notifyLocalChange();
   }
 
+  /** Ganchos de apresentação para os casos de uso da central (T15). */
+  private readonly coupleDeps: CoupleDeps = {
+    couplePort: this.couplePort,
+    engine: this.engine,
+    saveSession: (session) => {
+      if (session) {
+        this.saveSession(session);
+      } else {
+        this.sessionStore.clear();
+        this.session.set(null);
+      }
+    },
+    onEnterCloud: () => {
+      this.sessionExpired.set(false);
+      this.mode.set('cloud');
+      this.startPolling();
+    },
+    onLeaveCloud: () => {
+      this.stopPolling();
+      this.mode.set('local');
+      this.status.set('idle');
+    },
+  };
+
   async createCouple(person: PersonId): Promise<string> {
-    const data = await this.couplePort.create(person);
-    this.saveSession({ coupleId: data.coupleId, memberToken: data.memberToken, person, code: data.code });
-    this.engine.reset();
-    this.sessionExpired.set(false);
-    this.mode.set('cloud');
-    this.startPolling();
-    await this.push();
-    return data.code;
+    return createCoupleUseCase(this.coupleDeps, person);
   }
 
   /** Gera um novo código de convite (T23/REQ-SEC-07): o anterior deixa
    * de valer. Atualiza a sessão local para a tela mostrar o código novo. */
   async regenerateCode(): Promise<string> {
-    const data = await this.couplePort.regenerateCode();
-    const session = this.session();
-    if (session) this.saveSession({ ...session, code: data.code });
-    return data.code;
+    return regenerateCodeUseCase(this.coupleDeps, this.session());
   }
 
   async joinCouple(code: string, person: PersonId): Promise<void> {
-    const normalized = normalizeInviteCode(code);
-    const result = await attemptJoin(
-      {
-        callJoin: () => this.couplePort.join(normalized, person),
-        saveSession: (session) => this.saveSession(session),
-        onJoined: () => {
-          this.engine.reset();
-          this.sessionExpired.set(false);
-          this.mode.set('cloud');
-          this.startPolling();
-        },
-        syncAfterJoin: () => this.engine.pullThenPush(),
-        lastSyncError: () => this.engine.lastError,
-      },
-      normalized,
-      person,
-    );
-    if (!result.ok) throw result.failure;
+    return joinCoupleUseCase(this.coupleDeps, code, person);
   }
 
   leaveCouple(): void {
-    this.stopPolling();
-    this.engine.reset();
-    this.sessionStore.clear();
-    this.session.set(null);
-    this.mode.set('local');
-    this.status.set('idle');
+    leaveCoupleUseCase(this.coupleDeps);
   }
 
   async pullThenPush(): Promise<void> {

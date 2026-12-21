@@ -3,10 +3,8 @@ import { FormsModule } from '@angular/forms';
 import { PersonId } from '../../domain/catalog/person';
 import { isValidInviteCode, normalizeInviteCode } from '../../domain/couple/invite-code';
 import { classifyJoinFailure, isJoinFailure } from '../../domain/sync/join-flow';
-import { hasLocalData } from '../../domain/sync/sync-decision';
 import { parseImport } from '../../domain/sync/validation';
-import { StoreService } from '../../core/services/store.service';
-import { SyncService } from '../../core/services/sync.service';
+import { CoupleFacade } from '../../presentation/couple/couple.facade';
 
 /**
  * Nossa central — criar ou entrar com código de convite.
@@ -17,14 +15,14 @@ import { SyncService } from '../../core/services/sync.service';
   selector: 'app-couple',
   imports: [FormsModule],
   template: `
-    @if (sync.enabled) {
+    @if (facade.enabled) {
       <section class="couple" aria-labelledby="couple-heading">
         <h2 id="couple-heading">Nossa central</h2>
 
-        @if (sync.mode() === 'cloud' && sync.session()) {
+        @if (facade.mode() === 'cloud' && facade.session()) {
           <p class="status">
-            Conectado à central · código <strong>{{ sync.session()!.code }}</strong>
-            · {{ sync.status() === 'offline' ? 'sem conexão — guardando local' : sync.status() === 'error' ? 'erro de sincronização — tentando de novo' : sync.status() === 'syncing' ? 'sincronizando…' : 'sincronizado' }}
+            Conectado à central · código <strong>{{ facade.session()!.code }}</strong>
+            · {{ facade.status() === 'offline' ? 'sem conexão — guardando local' : facade.status() === 'error' ? 'erro de sincronização — tentando de novo' : facade.status() === 'syncing' ? 'sincronizando…' : 'sincronizado' }}
           </p>
           <p class="hint">Compartilhe o código com o outro — só vocês dois veem esta central.</p>
           <div class="row">
@@ -45,7 +43,7 @@ import { SyncService } from '../../core/services/sync.service';
           @if (error()) {
             <p class="state error" role="alert">{{ error() }}</p>
           }
-          @if (sync.sessionExpired()) {
+          @if (facade.sessionExpired()) {
             <p class="state error" role="alert">
               Sua sessão expirou — entre de novo com o código da central.
             </p>
@@ -182,8 +180,7 @@ import { SyncService } from '../../core/services/sync.service';
   ],
 })
 export class CoupleComponent {
-  protected readonly sync = inject(SyncService);
-  private readonly store = inject(StoreService);
+  protected readonly facade = inject(CoupleFacade);
 
   protected readonly person = signal<PersonId>('leonardo');
   protected readonly code = signal('');
@@ -200,7 +197,7 @@ export class CoupleComponent {
     this.busy.set(true);
     this.error.set('');
     try {
-      const code = await this.sync.createCouple(this.person());
+      const code = await this.facade.create(this.person());
       this.imported.set(`Central criada! Código: ${code} — compartilhe com o outro.`);
     } catch {
       this.error.set('Não consegui criar a central. Confira a conexão e tente de novo.');
@@ -218,7 +215,7 @@ export class CoupleComponent {
     // B7: entrar numa central mistura os dados locais com a central nova —
     // avisa antes, para não ser surpresa.
     if (
-      hasLocalData(this.store.exportState()) &&
+      this.facade.hasLocalData() &&
       !confirm(
         'Você já tem títulos e rolês neste aparelho. Eles serão enviados para esta central. Continuar?',
       )
@@ -228,7 +225,7 @@ export class CoupleComponent {
     this.busy.set(true);
     this.error.set('');
     try {
-      await this.sync.joinCouple(code, this.person());
+      await this.facade.join(code, this.person());
       this.code.set('');
     } catch (err) {
       // H3: o erro já vem classificado por estágio (attemptJoin) — a
@@ -242,7 +239,7 @@ export class CoupleComponent {
   }
 
   protected syncNow(): void {
-    void this.sync.pullThenPush();
+    this.facade.syncNow();
   }
 
   /** Gera um novo código de convite (o anterior deixa de valer — T23/REQ-SEC-07). */
@@ -250,7 +247,7 @@ export class CoupleComponent {
     this.busy.set(true);
     this.regenerated.set('');
     try {
-      const code = await this.sync.regenerateCode();
+      const code = await this.facade.regenerateCode();
       this.regenerated.set(`Novo código: ${code} — o anterior deixou de valer. Compartilhe o novo com o outro.`);
     } catch {
       this.regenerated.set('Não consegui gerar o novo código. Confira a conexão e tente de novo.');
@@ -261,7 +258,7 @@ export class CoupleComponent {
 
   protected leave(): void {
     if (confirm('Sair da central? Os dados continuam neste aparelho, só param de sincronizar.')) {
-      this.sync.leaveCouple();
+      this.facade.leave();
     }
   }
 
@@ -275,11 +272,10 @@ export class CoupleComponent {
         // Validação de forma na borda (T9): forma, allowlist e limites
         // (1 MB / teto de itens) antes de importar qualquer coisa.
         const data = parseImport(String(reader.result));
-        const added = this.store.importJson(data);
+        const added = this.facade.importJson(data);
         this.imported.set(
           `Importado: ${added.titles} título(s) e ${added.roles} rolê(s) novo(s).`,
         );
-        this.sync.notifyLocalChange();
       } catch {
         this.error.set('Esse arquivo não é um JSON válido do app.');
       }
