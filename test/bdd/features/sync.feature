@@ -62,3 +62,9 @@ Funcionalidade: Central compartilhada entre dois aparelhos
     Dado que Leonardo acabou de receber um pull
     Quando ele marca um título
     Então o próximo push leva a marcação ao servidor
+
+  Cenário: Compromisso da agenda aparece no outro aparelho
+    Dado que Leonardo e Júlia estão na mesma central
+    Quando Leonardo marca um compromisso "Dentista" na agenda
+    E o sync completa
+    Então Júlia vê o compromisso "Dentista" na agenda dela

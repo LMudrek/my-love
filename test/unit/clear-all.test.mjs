@@ -27,11 +27,7 @@ const NOW = 5000;
 
 describe('clearAllState', () => {
   it('estado vazio continua vazio, sem tombstones', () => {
-    assert.deepEqual(clearAllState(emptySyncState(), NOW), {
-      titles: [],
-      roles: [],
-      deleted: [],
-    });
+    assert.deepEqual(clearAllState(emptySyncState(), NOW), emptySyncState());
   });
   it('gera um tombstone por item apagado, com kind certo e deletedAt=now', () => {
     const cleared = clearAllState(

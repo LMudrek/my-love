@@ -26,7 +26,7 @@ describe('adaptadores de storage (T11)', () => {
   it('estado salva e carrega na mesma chave de sempre', () => {
     const storage = memoryStorage();
     const repo = new LocalStorageTitleRepository(storage);
-    assert.deepEqual(repo.loadState(), { titles: [], roles: [], deleted: [] });
+    assert.deepEqual(repo.loadState(), { titles: [], roles: [], agenda: [], wedding: [], vendors: [], trips: [], incomes: [], expenses: [], wishes: [], market: [], deleted: [] });
     const state = {
       titles: [
         {
@@ -39,7 +39,12 @@ describe('adaptadores de storage (T11)', () => {
     };
     repo.saveState(state);
     assert.ok(storage.map.has('central-do-casal-mvp1-v1'));
-    assert.deepEqual(repo.loadState(), state);
+    // Estado no formato antigo carrega como V2, coleções novas vazias.
+    assert.deepEqual(repo.loadState(), {
+      ...state,
+      agenda: [], wedding: [], vendors: [], trips: [],
+      incomes: [], expenses: [], wishes: [], market: [],
+    });
   });
 
   it('sessão salva, carrega e limpa; corrompida vira null', () => {
@@ -62,8 +67,8 @@ describe('adaptadores de storage (T11)', () => {
       removeItem: () => { throw new Error('sem storage'); },
     };
     const repo = new LocalStorageTitleRepository(broken);
-    assert.deepEqual(repo.loadState(), { titles: [], roles: [], deleted: [] });
-    repo.saveState({ titles: [], roles: [], deleted: [] });
+    assert.deepEqual(repo.loadState(), { titles: [], roles: [], agenda: [], wedding: [], vendors: [], trips: [], incomes: [], expenses: [], wishes: [], market: [], deleted: [] });
+    repo.saveState({ titles: [], roles: [], agenda: [], wedding: [], vendors: [], trips: [], incomes: [], expenses: [], wishes: [], market: [], deleted: [] });
     const store = new LocalStorageSessionStore(broken);
     assert.equal(store.load(), null);
     store.save({ coupleId: 'c', memberToken: 't', person: 'julia', code: 'ABCD2345' });

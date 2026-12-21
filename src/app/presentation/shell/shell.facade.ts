@@ -24,9 +24,10 @@ export class ShellFacade {
   );
 
   exportJson(): string {
-    // Inclui os tombstones (B10): sem eles, reimportar o JSON ressuscita
-    // itens apagados.
-    return JSON.stringify(this.store.exportState(), null, 2);
+    // Export v2 (F3): todas as coleções + tombstones (B10 — sem eles,
+    // reimportar o JSON ressuscita itens apagados). O import aceita
+    // este formato e o v1 antigo.
+    return JSON.stringify({ version: 2, ...this.store.exportState() }, null, 2);
   }
 
   clearAll(): void {

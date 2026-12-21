@@ -24,12 +24,17 @@ test('Exportar JSON', async ({ page }) => {
 
   const filePath = await download.path();
   const data = JSON.parse(await readFile(filePath as string, 'utf-8')) as {
+    version: number;
     titles: unknown[];
     roles: unknown[];
+    agenda: unknown[];
     deleted: unknown[];
   };
+  // Export v2 (F3): versão + todas as coleções do SyncStateV2.
+  expect(data.version).toBe(2);
   expect(data.titles).toHaveLength(2);
   expect(data.roles).toHaveLength(1);
+  expect(Array.isArray(data.agenda)).toBe(true);
   expect(Array.isArray(data.deleted)).toBe(true);
 });
 
