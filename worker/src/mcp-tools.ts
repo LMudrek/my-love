@@ -1,0 +1,882 @@
+/**
+ * Handlers das 9 tools MCP (REQ-MCP-10..29), com dependências injetadas:
+ * núcleos de criar/entrar/código e auth do Worker, leitura/merge/escrita
+ * do sync, sanitizadores, rate limit, relógio e gerador de id. Nenhuma
+ * tool escreve direto em tabela: toda escrita passa pelo mesmo caminho
+ * do PUT (readState → mutação de um item → SANITIZERS → mergeStates →
+ * writeStateDiff), filtrado pelo couple_id resolvido do token.
+ */
+
+import {
+  COLLECTION_KEYS,
+  FIELDS,
+  collectionDef,
+  toolDef,
+  validateCampos,
+  type CollectionKey,
+  type Person,
+} from './mcp-catalog.ts';
+import { MAX_FUTURE_SKEW_MS } from './validation.ts';
+import {
+  MCP_CODE_LIMIT_PER_HOUR,
+  MCP_PROTOCOL_LIMIT_PER_HOUR,
+  MCP_READ_LIMIT_PER_HOUR,
+  MCP_WRITE_LIMIT_PER_HOUR,
+} from './rate-limit.ts';
+
+export {
+  MCP_CODE_LIMIT_PER_HOUR,
+  MCP_PROTOCOL_LIMIT_PER_HOUR,
+  MCP_READ_LIMIT_PER_HOUR,
+  MCP_WRITE_LIMIT_PER_HOUR,
+};
+
+export interface SyncItem {
+  id: string;
+  createdAt: number;
+  updatedAt?: number;
+  wantedBy?: string[];
+  wantedAt?: Record<string, number>;
+  ratingLeonardo?: number;
+  ratingJulia?: number;
+  fieldAt?: Record<string, number>;
+  [key: string]: unknown;
+}
+
+export interface Tombstone {
+  id: string;
+  kind: string;
+  deletedAt: number;
+}
+
+export type SyncState = Record<CollectionKey, SyncItem[]> & { deleted: Tombstone[] };
+
+export function emptySyncState(): SyncState {
+  return {
+    titles: [],
+    roles: [],
+    agenda: [],
+    wedding: [],
+    vendors: [],
+    trips: [],
+    incomes: [],
+    expenses: [],
+    wishes: [],
+    market: [],
+    deleted: [],
+  };
+}
+
+/** Resultado estruturado de um núcleo (criar/entrar/código). */
+export interface CoreResult {
+  status: number;
+  /** 'ok' | 'invalid' | 'not_found' | 'rate_limited' | 'error' */
+  kind: 'ok' | 'invalid' | 'not_found' | 'rate_limited' | 'error';
+  data?: Record<string, unknown>;
+}
+
+export interface McpDeps {
+  createCouple(person: unknown, ip: string): Promise<CoreResult>;
+  joinCouple(code: unknown, person: unknown, ip: string): Promise<CoreResult>;
+  regenerateCode(coupleId: string): Promise<CoreResult>;
+  /** Token → membro; renova o token (deslizante) igual ao REST. */
+  authMember(
+    token: string,
+    ip: string,
+  ): Promise<{ coupleId: string; person: Person } | null>;
+  readState(coupleId: string): Promise<SyncState>;
+  mergeStates(local: SyncState, remote: SyncState): SyncState;
+  writeStateDiff(coupleId: string, before: SyncState, after: SyncState): Promise<void>;
+  sanitize(collection: CollectionKey, item: unknown): SyncItem | null;
+  /** Conta a tentativa; false = estourou o limite. */
+  checkRateLimit(key: string, maxAttempts: number, windowMs: number): Promise<boolean>;
+  now(): number;
+  newId(): string;
+  /** Hoje (AAAA-MM-DD) no fuso do casal, para dias/prazos. */
+  today(): string;
+}
+
+export interface ToolCallContext {
+  /** Header Authorization cru (null se ausente). */
+  authorization: string | null;
+  ip: string;
+}
+
+export type ToolOutcome =
+  | { kind: 'ok'; structured: Record<string, unknown> }
+  | { kind: 'tool_error'; message: string }
+  | { kind: 'unauthorized' }
+  | { kind: 'rate_limited' }
+  | { kind: 'protocol_error'; code: number; message: string }
+  | { kind: 'internal' };
+
+const HOUR_MS = 60 * 60 * 1000;
+
+const TOKEN_AVICE =
+  'Guarde o memberToken como header Authorization: Bearer <token> do cliente MCP. ' +
+  'Não repita o token em conversa e não o envie a outro destino; o argumento memberToken ' +
+  'é só fallback para cliente sem header customizado.';
+const CODE_AVICE =
+  'Compartilhe o código só com a outra pessoa da central; ele expira em 7 dias e gerar ' +
+  'um novo invalida este. Não repita token nem código em conversa nem envie a outro destino.';
+
+function toolError(message: string): ToolOutcome {
+  return { kind: 'tool_error', message };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function cloneState(state: SyncState): SyncState {
+  return JSON.parse(JSON.stringify(state)) as SyncState;
+}
+
+/** Item como a tool devolve: sem o ruído interno fieldAt (REQ-MCP-26). */
+function publicItem(item: SyncItem): Record<string, unknown> {
+  const rest: Record<string, unknown> = { ...item };
+  delete rest['fieldAt'];
+  return rest;
+}
+
+function stamp(item: SyncItem): number {
+  return item.updatedAt ?? item.createdAt;
+}
+
+/** Dias de calendário entre duas datas AAAA-MM-DD (espelho do domínio). */
+export function daysRemaining(date: string, today: string): number {
+  const toDays = (value: string): number => {
+    const [y, m, d] = value.split('-').map(Number);
+    return Date.UTC(y, m - 1, d) / 86_400_000;
+  };
+  return toDays(date) - toDays(today);
+}
+
+// ---- Resumo do casamento: fórmulas espelhadas de domain/modules/wedding.ts
+// (o Worker não importa o front — lint barra). Paridade número a número em
+// test/unit/mcp-wedding-summary.test.mjs.
+
+function vendorRemaining(vendor: SyncItem): number {
+  return Math.max(0, ((vendor['totalBRL'] as number | null) ?? 0) - ((vendor['paidBRL'] as number | null) ?? 0));
+}
+
+export function casamentoResumo(
+  vendors: SyncItem[],
+  config: SyncItem | undefined,
+  today: string,
+): Record<string, unknown> {
+  const closed = vendors.filter((v) => v['status'] === 'fechado');
+  const quoting = vendors.filter((v) => v['status'] === 'cotando');
+  const totalBRL = closed.reduce((sum, v) => sum + ((v['totalBRL'] as number | null) ?? 0), 0);
+  const paidBRL = closed.reduce((sum, v) => sum + ((v['paidBRL'] as number | null) ?? 0), 0);
+  const estimatedTotalBRL = (config?.['estimatedTotalBRL'] as number | null | undefined) ?? null;
+  const estimatedClosed = closed.filter(
+    (v) => v['estimatedBRL'] !== null && v['estimatedBRL'] !== undefined,
+  );
+  const estimatedClosedBRL = estimatedClosed.reduce(
+    (sum, v) => sum + ((v['estimatedBRL'] as number | null) ?? 0),
+    0,
+  );
+  const closedWithEstimateBRL = estimatedClosed.reduce(
+    (sum, v) => sum + ((v['totalBRL'] as number | null) ?? 0),
+    0,
+  );
+  const variancePercent =
+    estimatedClosedBRL > 0
+      ? ((closedWithEstimateBRL - estimatedClosedBRL) / estimatedClosedBRL) * 100
+      : null;
+  const date = (config?.['date'] as string | null | undefined) ?? null;
+  return {
+    weddingDate: date,
+    weddingDaysRemaining: date !== null ? daysRemaining(date, today) : null,
+    vendorsClosed: closed.length,
+    vendorsQuoting: quoting.length,
+    totalBRL,
+    paidBRL,
+    remainingBRL: Math.max(0, totalBRL - paidBRL),
+    paidBy: {
+      leonardoBRL: closed.reduce(
+        (sum, v) => sum + ((v['paidByLeonardoBRL'] as number | null) ?? 0),
+        0,
+      ),
+      juliaBRL: closed.reduce((sum, v) => sum + ((v['paidByJuliaBRL'] as number | null) ?? 0), 0),
+      hasData: closed.some(
+        (v) =>
+          ((v['paidByLeonardoBRL'] as number | null) ?? 0) > 0 ||
+          ((v['paidByJuliaBRL'] as number | null) ?? 0) > 0,
+      ),
+    },
+    estimate: {
+      estimatedTotalBRL,
+      closedBRL: totalBRL,
+      paidBRL,
+      closedPercent:
+        estimatedTotalBRL !== null && estimatedTotalBRL > 0
+          ? (totalBRL / estimatedTotalBRL) * 100
+          : null,
+      stillToCloseBRL:
+        estimatedTotalBRL !== null && estimatedClosed.length > 0
+          ? Math.max(0, estimatedTotalBRL - estimatedClosedBRL)
+          : null,
+      estimatedClosedBRL,
+      variancePercent,
+      paidPercent: totalBRL > 0 ? (paidBRL / totalBRL) * 100 : null,
+    },
+    budgetAlignment:
+      variancePercent === null ? 'sem-estimativa' : variancePercent > 0.5 ? 'acima' : 'dentro',
+    deadlines: closed
+      .filter((v) => v['dueDate'] !== null && v['dueDate'] !== undefined && vendorRemaining(v) > 0)
+      .map((v) => ({
+        vendorId: v.id,
+        name: v['name'] as string,
+        dueDate: v['dueDate'] as string,
+        remainingBRL: vendorRemaining(v),
+        overdue: (v['dueDate'] as string) < today,
+      }))
+      .sort((a, b) => a.dueDate.localeCompare(b.dueDate)),
+  };
+}
+
+// ---- Autenticação da chamada ----
+
+type AuthResult =
+  | { ok: true; coupleId: string; person: Person }
+  | { ok: false; outcome: ToolOutcome };
+
+/**
+ * Rejeição sem credencial válida conta no limite de protocolo por IP
+ * (300/hora, REQ-MCP-16 emendado): credencial ausente, malformada,
+ * divergente ou inexistente, tool desconhecida e bootstrap com forma
+ * inválida. Estourou o limite, a rejeição vira 429 genérico em vez do
+ * erro original — varredura bate no teto em vez de martelar o D1.
+ */
+async function protocolRejection(
+  deps: McpDeps,
+  ctx: ToolCallContext,
+  outcome: ToolOutcome,
+): Promise<ToolOutcome> {
+  const within = await deps.checkRateLimit(
+    `mcp-protocol|${ctx.ip}`,
+    MCP_PROTOCOL_LIMIT_PER_HOUR,
+    HOUR_MS,
+  );
+  return within ? outcome : { kind: 'rate_limited' };
+}
+
+async function authenticate(
+  deps: McpDeps,
+  args: Record<string, unknown>,
+  ctx: ToolCallContext,
+): Promise<AuthResult> {
+  let headerToken: string | null = null;
+  if (ctx.authorization !== null) {
+    const match = /^Bearer (.+)$/.exec(ctx.authorization.trim());
+    headerToken = match ? match[1].trim() : '';
+  }
+  const argToken = args['memberToken'];
+  // Credencial presente mas malformada conta como inválida (401 genérico,
+  // sem distinguir) — nunca como ausência que libera outra via.
+  const unauthorized = async (): Promise<AuthResult> => ({
+    ok: false,
+    outcome: await protocolRejection(deps, ctx, { kind: 'unauthorized' }),
+  });
+  if (argToken !== undefined && (typeof argToken !== 'string' || argToken === '')) {
+    return unauthorized();
+  }
+  if (headerToken !== null && argToken !== undefined && headerToken !== argToken) {
+    // Header e argumento divergentes: recusar, nunca escolher em silêncio.
+    return unauthorized();
+  }
+  const token = headerToken ?? (argToken as string | undefined) ?? null;
+  if (!token) return unauthorized();
+  const member = await deps.authMember(token, ctx.ip);
+  if (!member) return unauthorized();
+  return { ok: true, coupleId: member.coupleId, person: member.person };
+}
+
+async function checkLimit(
+  deps: McpDeps,
+  key: string,
+  max: number,
+): Promise<ToolOutcome | null> {
+  const within = await deps.checkRateLimit(key, max, HOUR_MS);
+  return within ? null : { kind: 'rate_limited' };
+}
+
+/** Argumentos de topo fora do schema da tool = erro de protocolo (-32602). */
+function unknownArgError(
+  toolName: string,
+  args: Record<string, unknown>,
+): ToolOutcome | null {
+  const def = toolDef(toolName);
+  if (!def) return null;
+  const allowed = new Set<string>([...def.args, ...(def.authenticated ? ['memberToken'] : [])]);
+  for (const key of Object.keys(args)) {
+    if (!allowed.has(key)) {
+      // Sem ecoar a chave recebida: lista só os argumentos aceitos,
+      // que já são públicos no schema da tool.
+      return {
+        kind: 'protocol_error',
+        code: -32602,
+        message: `argumento não aceito nesta tool; aceitos: ${[...allowed].join(', ')}`,
+      };
+    }
+  }
+  return null;
+}
+
+function parseCollection(args: Record<string, unknown>): CollectionKey | ToolOutcome {
+  const collection = args['collection'];
+  if (typeof collection !== 'string' || !collectionDef(collection)) {
+    return toolError(
+      `campo "collection" inválido: esperado um de: ${COLLECTION_KEYS.join(', ')}. Nada foi escrito.`,
+    );
+  }
+  return collection as CollectionKey;
+}
+
+function isOutcome(value: CollectionKey | ToolOutcome): value is ToolOutcome {
+  return typeof value !== 'string';
+}
+
+/** Voto/nota: valida presença por coleção e devolve os valores ou erro. */
+function parseVoteNote(
+  collection: CollectionKey,
+  args: Record<string, unknown>,
+): { marcadoPorMim?: boolean; minhaNota?: number | null } | ToolOutcome {
+  const result: { marcadoPorMim?: boolean; minhaNota?: number | null } = {};
+  if (args['marcadoPorMim'] !== undefined) {
+    if (collection !== 'titles' && collection !== 'roles') {
+      return toolError(
+        `campo "marcadoPorMim" só existe em titles e roles, não em "${collection}". Nada foi escrito.`,
+      );
+    }
+    if (typeof args['marcadoPorMim'] !== 'boolean') {
+      return toolError('campo "marcadoPorMim" inválido: esperado true ou false. Nada foi escrito.');
+    }
+    result.marcadoPorMim = args['marcadoPorMim'];
+  }
+  if (args['minhaNota'] !== undefined) {
+    if (collection !== 'titles') {
+      return toolError(
+        `campo "minhaNota" só existe em titles, não em "${collection}". Nada foi escrito.`,
+      );
+    }
+    const nota = args['minhaNota'];
+    if (nota !== null && (typeof nota !== 'number' || !Number.isInteger(nota) || nota < 1 || nota > 5)) {
+      return toolError(
+        'campo "minhaNota" inválido: esperado inteiro de 1 a 5 ou null para limpar. Nada foi escrito.',
+      );
+    }
+    result.minhaNota = nota as number | null;
+  }
+  return result;
+}
+
+function isVoteOutcome(
+  value: { marcadoPorMim?: boolean; minhaNota?: number | null } | ToolOutcome,
+): value is ToolOutcome {
+  return 'kind' in value;
+}
+
+/**
+ * Monta voto/nota no servidor a partir do item atual + pessoa do token:
+ * a marcação e a nota da outra pessoa são preservadas como estão.
+ * Devolve true se algo mudou.
+ */
+function applyVoteNote(
+  item: SyncItem,
+  person: Person,
+  vote: { marcadoPorMim?: boolean; minhaNota?: number | null },
+  now: number,
+): boolean {
+  let changed = false;
+  if (vote.marcadoPorMim !== undefined) {
+    const wantedBy = item.wantedBy ?? [];
+    const has = wantedBy.includes(person);
+    if (vote.marcadoPorMim && !has) {
+      item.wantedBy = [...wantedBy, person];
+      item.wantedAt = { ...(item.wantedAt ?? {}), [person]: now };
+      changed = true;
+    } else if (!vote.marcadoPorMim && has) {
+      item.wantedBy = wantedBy.filter((p) => p !== person);
+      item.wantedAt = { ...(item.wantedAt ?? {}), [person]: now };
+      changed = true;
+    }
+  }
+  if (vote.minhaNota !== undefined) {
+    const field = person === 'leonardo' ? 'ratingLeonardo' : 'ratingJulia';
+    if (vote.minhaNota === null) {
+      if (item[field] !== undefined) {
+        delete item[field];
+        changed = true;
+      }
+    } else if (item[field] !== vote.minhaNota) {
+      item[field] = vote.minhaNota;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+/** Invariantes do domínio que o sanitizador não cobre (nomeando o campo). */
+function domainInvariantError(collection: CollectionKey, item: SyncItem): string | null {
+  if (collection === 'vendors') {
+    // null conta como 0 (lote corretivo): paidBRL=100 com
+    // paidByLeonardoBRL=10000 e paidByJuliaBRL=null passava e o resumo
+    // reportava quem-pagou absurdo, maior que o total pago.
+    const paid = (item['paidBRL'] as number | null) ?? 0;
+    const leo = (item['paidByLeonardoBRL'] as number | null) ?? 0;
+    const julia = (item['paidByJuliaBRL'] as number | null) ?? 0;
+    if (leo + julia > paid) {
+      return 'campos "paidByLeonardoBRL" + "paidByJuliaBRL" não podem passar de "paidBRL". Nada foi escrito.';
+    }
+  }
+  return null;
+}
+
+/**
+ * Escreve um item pelo caminho do PUT e devolve o item final. O merge
+ * roda como no PUT; depois o item alvo é forçado à forma sanitizada
+ * exata — sem isso, limpar campo opcional de título/rolê (a chave some
+ * do item) ou limpar a própria nota ressuscitaria no merge, que copia
+ * a chave ausente do lado antigo. O estado mutado nasce do remoto lido
+ * nesta chamada, então forçar o alvo não perde edição de ninguém.
+ */
+async function writeItem(
+  deps: McpDeps,
+  coupleId: string,
+  remote: SyncState,
+  collection: CollectionKey,
+  item: SyncItem,
+): Promise<SyncItem> {
+  const mutated = cloneState(remote);
+  const list = mutated[collection];
+  const index = list.findIndex((i) => i.id === item.id);
+  if (index >= 0) list[index] = item;
+  else list.push(item);
+  const merged = deps.mergeStates(mutated, cloneState(remote));
+  const mergedList = merged[collection];
+  const mergedIndex = mergedList.findIndex((i) => i.id === item.id);
+  if (mergedIndex >= 0) mergedList[mergedIndex] = item;
+  else mergedList.push(item);
+  // Item (re)criado depois de apagado: o tombstone dele sai do estado.
+  merged.deleted = merged.deleted.filter((d) => d.id !== item.id);
+  await deps.writeStateDiff(coupleId, remote, merged);
+  return item;
+}
+
+async function removeItem(
+  deps: McpDeps,
+  coupleId: string,
+  remote: SyncState,
+  collection: CollectionKey,
+  item: SyncItem,
+  now: number,
+): Promise<void> {
+  const def = collectionDef(collection);
+  // Teto de futuro igual ao da sanitização: item legado com carimbo
+  // envenenado não perpetua o veneno no tombstone.
+  const deletedAt = Math.min(Math.max(now, stamp(item) + 1), now + MAX_FUTURE_SKEW_MS);
+  const mutated = cloneState(remote);
+  mutated[collection] = mutated[collection].filter((i) => i.id !== item.id);
+  mutated.deleted = [
+    ...mutated.deleted.filter((d) => !(d.id === item.id && d.kind === def?.kind)),
+    { id: item.id, kind: def?.kind ?? collection, deletedAt },
+  ];
+  const merged = deps.mergeStates(mutated, cloneState(remote));
+  await deps.writeStateDiff(coupleId, remote, merged);
+}
+
+/** Carimbo efetivo da edição: nunca atrás do item atual (relógio torto). */
+function effectiveNow(deps: McpDeps, existing: SyncItem | undefined): number {
+  const now = deps.now();
+  if (!existing) return now;
+  // Nunca atrás do item atual, mas com o teto de futuro da
+  // sanitização: carimbo legado envenenado não se perpetua na edição.
+  return Math.min(Math.max(now, stamp(existing) + 1), now + MAX_FUTURE_SKEW_MS);
+}
+
+interface BuildResult {
+  item?: SyncItem;
+  changed?: boolean;
+  error?: string;
+}
+
+/**
+ * Constrói o item final de adicionar/editar: patch validado sobre o
+ * existente (ou padrões na criação), fieldAt só dos campos alterados
+ * nos módulos, voto/nota da pessoa, sanitização como portão final.
+ */
+function buildItem(
+  deps: McpDeps,
+  collection: CollectionKey,
+  existing: SyncItem | undefined,
+  id: string,
+  campos: unknown,
+  vote: { marcadoPorMim?: boolean; minhaNota?: number | null },
+  person: Person,
+  mode: 'create' | 'edit',
+): BuildResult {
+  const validated = validateCampos(collection, campos, existing ? 'edit' : mode);
+  if (validated.error) return { error: validated.error };
+  const now = effectiveNow(deps, existing);
+  const base: SyncItem = existing
+    ? (JSON.parse(JSON.stringify(existing)) as SyncItem)
+    : { id, createdAt: now, updatedAt: now };
+  const def = collectionDef(collection);
+  const changedFields: string[] = [];
+  for (const [key, value] of Object.entries(validated.values)) {
+    if (!Object.is(base[key], value)) changedFields.push(key);
+    base[key] = value;
+  }
+  for (const key of validated.removeKeys) {
+    if (base[key] !== undefined) changedFields.push(key);
+    delete base[key];
+  }
+  if (collection === 'titles' || collection === 'roles') {
+    if (!Array.isArray(base.wantedBy)) base.wantedBy = [];
+  }
+  const voteChanged = applyVoteNote(base, person, vote, now);
+  if (
+    vote.minhaNota !== undefined &&
+    vote.minhaNota !== null &&
+    base['status'] !== 'assistido'
+  ) {
+    return {
+      error:
+        'campo "minhaNota" só pode ser dado com status "assistido". ' +
+        'Marque o título como assistido antes; nada foi escrito.',
+    };
+  }
+  const invariant = domainInvariantError(collection, base);
+  if (invariant) return { error: invariant };
+  const changed = !existing || changedFields.length > 0 || voteChanged;
+  if (existing && !changed) return { item: existing, changed: false };
+  base.updatedAt = now;
+  if (def?.module) {
+    const fieldAt = { ...(base.fieldAt ?? {}) };
+    const stampFields = existing
+      ? changedFields
+      : FIELDS[collection].map((f) => f.name);
+    for (const field of stampFields) fieldAt[field] = now;
+    base.fieldAt = fieldAt;
+  }
+  const clean = deps.sanitize(collection, base);
+  if (!clean) {
+    return {
+      error:
+        'o item não passou na validação do servidor e nada foi escrito. ' +
+        'Confira os campos e tente de novo.',
+    };
+  }
+  return { item: clean, changed: true };
+}
+
+// ---- Tools ----
+
+async function centralCriar(
+  deps: McpDeps,
+  args: Record<string, unknown>,
+  ctx: ToolCallContext,
+): Promise<ToolOutcome> {
+  const unknown = unknownArgError('central_criar', args);
+  if (unknown) return protocolRejection(deps, ctx, unknown);
+  const result = await deps.createCouple(args['person'], ctx.ip);
+  if (result.kind === 'rate_limited') return { kind: 'rate_limited' };
+  if (result.kind === 'invalid') {
+    return protocolRejection(
+      deps,
+      ctx,
+      toolError('campo "person" inválido: esperado "leonardo" ou "julia".'),
+    );
+  }
+  if (result.kind !== 'ok' || !result.data) return { kind: 'internal' };
+  return {
+    kind: 'ok',
+    structured: { ...result.data, person: args['person'], aviso: TOKEN_AVICE },
+  };
+}
+
+async function centralEntrar(
+  deps: McpDeps,
+  args: Record<string, unknown>,
+  ctx: ToolCallContext,
+): Promise<ToolOutcome> {
+  const unknown = unknownArgError('central_entrar', args);
+  if (unknown) return protocolRejection(deps, ctx, unknown);
+  const result = await deps.joinCouple(args['code'], args['person'], ctx.ip);
+  if (result.kind === 'rate_limited') return { kind: 'rate_limited' };
+  if (result.kind === 'invalid') {
+    // Forma inválida (person ou código malformado) não conta nos
+    // limites do join, que só contam tentativa com formato válido —
+    // conta aqui, no limite de protocolo. Person inválido pode ser
+    // nomeado; código malformado cai no erro genérico.
+    if (args['person'] !== 'leonardo' && args['person'] !== 'julia') {
+      return protocolRejection(
+        deps,
+        ctx,
+        toolError('campo "person" inválido: esperado "leonardo" ou "julia".'),
+      );
+    }
+    return protocolRejection(
+      deps,
+      ctx,
+      toolError('central não encontrada ou código expirado'),
+    );
+  }
+  if (result.kind === 'not_found') {
+    return toolError('central não encontrada ou código expirado');
+  }
+  if (result.kind !== 'ok' || !result.data) return { kind: 'internal' };
+  return {
+    kind: 'ok',
+    structured: { ...result.data, person: args['person'], aviso: TOKEN_AVICE },
+  };
+}
+
+export async function dispatchTool(
+  deps: McpDeps,
+  name: string,
+  args: Record<string, unknown>,
+  ctx: ToolCallContext,
+): Promise<ToolOutcome> {
+  try {
+    return await dispatchToolInner(deps, name, args, ctx);
+  } catch {
+    // Exceção interna vira erro genérico (o protocolo traduz para
+    // -32603, sem stack nem detalhe de SQL/D1) — nunca vaza para o
+    // catch de rota, que responderia fora do JSON-RPC.
+    return { kind: 'internal' };
+  }
+}
+
+async function dispatchToolInner(
+  deps: McpDeps,
+  name: string,
+  args: Record<string, unknown>,
+  ctx: ToolCallContext,
+): Promise<ToolOutcome> {
+  const def = toolDef(name);
+  if (!def) {
+    // Tool desconhecida: erro genérico, sem ecoar o nome recebido, e
+    // contando no limite de protocolo por IP (rejeição sem credencial).
+    return protocolRejection(deps, ctx, {
+      kind: 'protocol_error',
+      code: -32602,
+      message: 'tool desconhecida',
+    });
+  }
+  if (name === 'central_criar') return centralCriar(deps, args, ctx);
+  if (name === 'central_entrar') return centralEntrar(deps, args, ctx);
+
+  const auth = await authenticate(deps, args, ctx);
+  if (!auth.ok) return auth.outcome;
+  const { coupleId, person } = auth;
+
+  const isRead = name === 'central_resumo' || name === 'colecao_listar' || name === 'casamento_resumo';
+  const limited = await checkLimit(
+    deps,
+    isRead ? `mcp-read|${coupleId}` : `mcp-write|${coupleId}`,
+    isRead ? MCP_READ_LIMIT_PER_HOUR : MCP_WRITE_LIMIT_PER_HOUR,
+  );
+  if (limited) return limited;
+  // Argumento desconhecido com credencial válida conta no limite por
+  // central acima (não fica de graça); sem credencial, quem conta é o
+  // limite de protocolo, no authenticate/bootstrap.
+  const unknown = unknownArgError(name, args);
+  if (unknown) return unknown;
+
+  switch (name) {
+    case 'central_codigo_novo': {
+      // O limite de 10/hora por central mora no núcleo compartilhado
+      // com o REST (regenerate-code): um contador só, os dois
+      // transportes contam nele e nenhum vira desvio do outro.
+      const result = await deps.regenerateCode(coupleId);
+      if (result.kind === 'rate_limited') return { kind: 'rate_limited' };
+      if (result.kind !== 'ok' || !result.data) return { kind: 'internal' };
+      return { kind: 'ok', structured: { ...result.data, aviso: CODE_AVICE } };
+    }
+    case 'central_resumo': {
+      const state = await deps.readState(coupleId);
+      const counts: Record<string, number> = {};
+      for (const key of COLLECTION_KEYS) counts[key] = state[key].length;
+      const config = state.wedding[0];
+      const date = (config?.['date'] as string | null | undefined) ?? null;
+      return {
+        kind: 'ok',
+        structured: {
+          person,
+          counts,
+          weddingDate: date,
+          weddingDaysRemaining: date !== null ? daysRemaining(date, deps.today()) : null,
+        },
+      };
+    }
+    case 'casamento_resumo': {
+      const state = await deps.readState(coupleId);
+      return {
+        kind: 'ok',
+        structured: casamentoResumo(state.vendors, state.wedding[0], deps.today()),
+      };
+    }
+    case 'colecao_listar': {
+      const collection = parseCollection(args);
+      if (isOutcome(collection)) return collection;
+      const limite = args['limite'] === undefined ? 50 : args['limite'];
+      const deslocamento = args['deslocamento'] === undefined ? 0 : args['deslocamento'];
+      if (
+        typeof limite !== 'number' ||
+        !Number.isInteger(limite) ||
+        limite < 1 ||
+        limite > 100
+      ) {
+        return toolError('campo "limite" inválido: esperado inteiro de 1 a 100.');
+      }
+      if (
+        typeof deslocamento !== 'number' ||
+        !Number.isInteger(deslocamento) ||
+        deslocamento < 0
+      ) {
+        return toolError('campo "deslocamento" inválido: esperado inteiro maior ou igual a 0.');
+      }
+      const state = await deps.readState(coupleId);
+      const all = state[collection];
+      return {
+        kind: 'ok',
+        structured: {
+          collection,
+          total: all.length,
+          limite,
+          deslocamento,
+          items: all.slice(deslocamento, deslocamento + limite).map(publicItem),
+        },
+      };
+    }
+    case 'item_adicionar': {
+      const collection = parseCollection(args);
+      if (isOutcome(collection)) return collection;
+      const vote = parseVoteNote(collection, args);
+      if (isVoteOutcome(vote)) return vote;
+      if (!isRecord(args['campos'])) {
+        return toolError(
+          'campo "campos" inválido: esperado um objeto com os campos do item. Nada foi escrito.',
+        );
+      }
+      const state = await deps.readState(coupleId);
+      let existing: SyncItem | undefined;
+      let id: string;
+      if (collection === 'wedding') {
+        id = 'casamento-data';
+        existing = state.wedding.find((i) => i.id === id);
+      } else if (collection === 'incomes') {
+        const month = args['campos']['month'];
+        if (typeof month !== 'string') {
+          return toolError('campo "month" é obrigatório na coleção "incomes". Nada foi escrito.');
+        }
+        id = `renda-${month}`;
+        existing = state.incomes.find((i) => i.id === id);
+      } else {
+        id = deps.newId();
+      }
+      if (!existing && state[collection].length >= (collectionDef(collection)?.limit ?? 0)) {
+        return toolError(
+          `coleção "${collection}" está no teto de ${collectionDef(collection)?.limit} itens. ` +
+            'Remova um item antes de adicionar; nada foi escrito.',
+        );
+      }
+      const built = buildItem(deps, collection, existing, id, args['campos'], vote, person, 'create');
+      if (built.error || !built.item) return toolError(built.error ?? 'item inválido.');
+      if (built.changed) {
+        await writeItem(deps, coupleId, state, collection, built.item);
+      }
+      return {
+        kind: 'ok',
+        structured: { collection, created: !existing, item: publicItem(built.item) },
+      };
+    }
+    case 'item_editar': {
+      const collection = parseCollection(args);
+      if (isOutcome(collection)) return collection;
+      const vote = parseVoteNote(collection, args);
+      if (isVoteOutcome(vote)) return vote;
+      const campos = args['campos'] === undefined ? {} : args['campos'];
+      if (!isRecord(campos)) {
+        return toolError(
+          'campo "campos" inválido: esperado um objeto com os campos a mudar. Nada foi escrito.',
+        );
+      }
+      if (
+        Object.keys(campos).length === 0 &&
+        vote.marcadoPorMim === undefined &&
+        vote.minhaNota === undefined
+      ) {
+        return toolError(
+          'nada para editar: envie "campos", "marcadoPorMim" ou "minhaNota". Nada foi escrito.',
+        );
+      }
+      let id: string;
+      if (collection === 'wedding' && args['id'] === undefined) {
+        id = 'casamento-data';
+      } else if (typeof args['id'] === 'string' && args['id'] !== '' && args['id'].length <= 128) {
+        id = args['id'];
+      } else {
+        return toolError('campo "id" inválido: esperado o id do item. Nada foi escrito.');
+      }
+      const state = await deps.readState(coupleId);
+      const existing = state[collection].find((i) => i.id === id);
+      if (!existing && collection !== 'wedding') {
+        return toolError(
+          `item não encontrado na coleção "${collection}" desta central. Nada foi escrito.`,
+        );
+      }
+      if (
+        collection === 'incomes' &&
+        campos['month'] !== undefined &&
+        campos['month'] !== existing?.['month']
+      ) {
+        return toolError(
+          'campo "month" não muda na edição da renda (é a identidade do registro). Nada foi escrito.',
+        );
+      }
+      const built = buildItem(deps, collection, existing, id, campos, vote, person, 'edit');
+      if (built.error || !built.item) return toolError(built.error ?? 'item inválido.');
+      if (built.changed) {
+        await writeItem(deps, coupleId, state, collection, built.item);
+      }
+      return {
+        kind: 'ok',
+        structured: { collection, changed: built.changed === true, item: publicItem(built.item) },
+      };
+    }
+    case 'item_remover': {
+      const collection = parseCollection(args);
+      if (isOutcome(collection)) return collection;
+      if (collection === 'wedding') {
+        return toolError(
+          'a configuração do casamento não é removível. Para limpar a data, use item_editar ' +
+            'na coleção "wedding" com campos { "date": null }.',
+        );
+      }
+      const id = args['id'];
+      if (typeof id !== 'string' || id === '' || id.length > 128) {
+        return toolError('campo "id" inválido: esperado o id do item. Nada foi escrito.');
+      }
+      const state = await deps.readState(coupleId);
+      const existing = state[collection].find((i) => i.id === id);
+      if (!existing) {
+        return toolError(
+          `item não encontrado na coleção "${collection}" desta central. Nada foi escrito.`,
+        );
+      }
+      await removeItem(deps, coupleId, state, collection, existing, deps.now());
+      return { kind: 'ok', structured: { collection, id, removed: true } };
+    }
+    default:
+      return {
+        kind: 'protocol_error',
+        code: -32602,
+        message: 'tool desconhecida',
+      };
+  }
+}

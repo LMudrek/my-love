@@ -17,13 +17,21 @@ conteúdo de item, IP ou PII.
 | Relatório SLI semanal | `sli-report.yml` (segunda-feira) | summary do job |
 | Telemetria do front (erro global, sync/busca) | buffer local 50 → lote autenticado → log `client_event` | a dos logs |
 
+A rota `/mcp` segue a mesma allowlist de log, acrescida só de
+`mcpMethod` e `mcpTool` vindos de listas fechadas (desconhecido vira
+`other`); argumentos, token, código e `clientInfo` nunca entram. O
+outcome distingue `mcp_ok`, `mcp_tool_error`, `mcp_protocol_error`,
+`unauthorized` e `rate_limited` — varredura de token/código aparece
+como pico de `unauthorized`/`rate_limited` em `route=mcp`, sem ver
+conteúdo. O schema posicional da métrica não muda (`route=mcp`).
+
 Volume estimado: ~2 mil requests/dia ≈ 2% das quotas free. Amostragem
 de logs/traces em 100% de propósito (volume pequeno, sinal completo).
 
 ## Schema da métrica (Analytics Engine, posicional — nunca reordenar)
 
 - `blob1` route (`health`, `couple_create`, `couple_join`,
-  `couple_regenerate`, `sync`, `telemetry`, `other`)
+  `couple_regenerate`, `sync`, `telemetry`, `mcp`, `other`)
 - `blob2` method · `blob3` statusClass (`2xx`/`4xx`/`5xx`) · `blob4` outcome
 - `double1` durationMs · `double2` payloadBytes · `double3` titles ·
   `double4` roles · `double5` deleted · `double6` status
@@ -45,6 +53,13 @@ GROUP BY route ORDER BY requests DESC;
 SELECT SUM(IF(blob3 = '5xx', 0, _sample_interval)) / SUM(_sample_interval) AS sync_success
 FROM central_do_casal
 WHERE blob1 = 'sync' AND timestamp > NOW() - INTERVAL '7' DAY;
+
+-- MCP: sucesso, erro de tool, protocolo, auth e abuso (7 dias)
+SELECT blob4 AS outcome, SUM(_sample_interval) AS total
+FROM central_do_casal
+WHERE blob1 = 'mcp'
+  AND timestamp > NOW() - INTERVAL '7' DAY
+GROUP BY outcome;
 
 -- Rate limit e joins recusados (7 dias)
 SELECT blob4 AS outcome, SUM(_sample_interval) AS total

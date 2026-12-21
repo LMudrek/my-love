@@ -2,7 +2,10 @@
  * Validação do PUT /api/sync (T24 + F3 SyncStateV2).
  * - 413 se o corpo passa de 256 KB ou se uma coleção passa do seu teto
  *   (titles/roles 200, agenda 300, vendors 100, trips 200, incomes 240,
- *   expenses 500, wishes 200, market 300, wedding 1, deleted 1000).
+ *   expenses 500, wishes 200, market 300, wedding 1). `deleted` não dá
+ *   413: tombstone acima de 1000 é podado no merge (auto-cura,
+ *   `capTombstones`). Carimbo futuro é clampado a now+skew
+ *   (`clampFutureStamp`).
  * - Allowlist + tipos + enums + tetos de texto por coleção: campo fora
  *   da allowlist é descartado; item inválido é descartado da
  *   persistência (nunca 500, nunca bloqueia o sync do resto — um item
@@ -58,6 +61,23 @@ export const TOMBSTONE_KINDS = [
   'wish',
   'market',
 ] as const;
+
+/**
+ * Teto de carimbo futuro (lote corretivo pré-merge do MCP): carimbo de
+ * cliente (`createdAt`/`updatedAt`/`fieldAt`/`wantedAt`/`deletedAt`)
+ * nunca passa de `now + MAX_FUTURE_SKEW_MS` na sanitização. Sem isso,
+ * um aparelho (ou abusador com token) gravava carimbo no ano 9999 e
+ * envenenava o merge para sempre: nenhuma edição legítima posterior
+ * ganhava do carimbo futuro, e o tombstone futuro apagava qualquer
+ * recriação. 5 min cobre relógio de aparelho adiantado sem abrir
+ * janela longa de envenenamento.
+ */
+export const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000;
+
+/** Limita um carimbo ao teto de futuro aceito (ver acima). */
+export function clampFutureStamp(stamp: number, now: number = Date.now()): number {
+  return Math.min(stamp, now + MAX_FUTURE_SKEW_MS);
+}
 
 const MAX_TEXT = 200;
 const MAX_NOTES = 1000;
@@ -128,7 +148,7 @@ function sanitizeFieldAt(
   const fieldAt: Record<string, number> = {};
   for (const field of fields) {
     const stamp = asFinite(value[field]);
-    if (stamp !== undefined && stamp >= 0) fieldAt[field] = stamp;
+    if (stamp !== undefined && stamp >= 0) fieldAt[field] = clampFutureStamp(stamp);
   }
   return Object.keys(fieldAt).length > 0 ? fieldAt : undefined;
 }
@@ -139,9 +159,11 @@ function baseItem(value: Record<string, unknown>, fields: readonly string[]): Cl
   const id = asString(value['id'], MAX_ID);
   const createdAt = asFinite(value['createdAt']);
   if (!id || createdAt === undefined || createdAt < 0) return null;
-  const item: CleanItem = { id, createdAt };
+  const item: CleanItem = { id, createdAt: clampFutureStamp(createdAt) };
   const updatedAt = asFinite(value['updatedAt']);
-  if (updatedAt !== undefined && updatedAt >= 0) item['updatedAt'] = updatedAt;
+  if (updatedAt !== undefined && updatedAt >= 0) {
+    item['updatedAt'] = clampFutureStamp(updatedAt);
+  }
   const fieldAt = sanitizeFieldAt(value['fieldAt'], fields);
   if (fieldAt !== undefined) item['fieldAt'] = fieldAt;
   return item;
@@ -165,7 +187,7 @@ function sanitizeWantedAt(value: unknown): Record<string, number> | undefined {
   const wantedAt: Record<string, number> = {};
   for (const person of PEOPLE) {
     const stamp = asFinite(value[person]);
-    if (stamp !== undefined && stamp >= 0) wantedAt[person] = stamp;
+    if (stamp !== undefined && stamp >= 0) wantedAt[person] = clampFutureStamp(stamp);
   }
   return Object.keys(wantedAt).length > 0 ? wantedAt : undefined;
 }
@@ -237,7 +259,7 @@ export function sanitizeDeleted(
   const kind = asEnum(item['kind'], TOMBSTONE_KINDS);
   const deletedAt = asFinite(item['deletedAt']);
   if (!id || !kind || deletedAt === undefined || deletedAt < 0) return null;
-  return { id, kind, deletedAt };
+  return { id, kind, deletedAt: clampFutureStamp(deletedAt) };
 }
 
 const AGENDA_FIELDS = ['title', 'date', 'time', 'type'] as const;
@@ -438,3 +460,31 @@ export const SANITIZERS: Record<string, (item: unknown) => CleanItem | null> = {
   wishes: sanitizeWish,
   market: sanitizeMarket,
 };
+
+export interface TombstoneLike {
+  id: string;
+  kind: string;
+  deletedAt: number;
+}
+
+/**
+ * Auto-cura de tombstones (lote corretivo pré-merge do MCP): mantém só
+ * os `MAX_DELETED` tombstones mais recentes, em ordem crescente de
+ * `deletedAt` (desempate determinístico por kind/id). Antes, uma
+ * central com mais de 1000 tombstones tomava 413 em todo PUT e travava
+ * o sync para sempre — o cliente mandava o estado inteiro, o Worker
+ * recusava o estado inteiro. Agora merge/GET/PUT podam os mais
+ * antigos e voltam a funcionar. Trade-off aceito e documentado na
+ * spec: aparelho offline há muito tempo, com cópia de item cujo
+ * tombstone foi podado, pode ressuscitar esse item antigo no próximo
+ * sync dele (o merge não tem mais como saber que ele foi apagado).
+ */
+export function capTombstones<T extends TombstoneLike>(deleted: readonly T[]): T[] {
+  const byRecency = [...deleted].sort(
+    (a, b) =>
+      a.deletedAt - b.deletedAt ||
+      (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0) ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+  return byRecency.length > MAX_DELETED ? byRecency.slice(byRecency.length - MAX_DELETED) : byRecency;
+}

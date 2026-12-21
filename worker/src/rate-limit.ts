@@ -22,6 +22,19 @@
  * `true` se ela cabe no orçamento, `false` se estourou — chamar ANTES
  * de executar a operação, e só para tentativas com formato válido
  * (400 não é tentativa).
+ *
+ * Atomicidade (lote corretivo pré-merge do MCP, REQ-MCP-16): o
+ * incremento é um único upsert atômico
+ * (`INSERT ... ON CONFLICT DO UPDATE` com reset de janela no `CASE` +
+ * `RETURNING`), e a decisão sai do valor retornado por essa escrita —
+ * nunca de uma leitura anterior. O read-then-write anterior perdia
+ * incrementos numa rajada paralela (todas as requests liam o mesmo
+ * contador e escreviam o mesmo +1, ou zeravam a janela), então o
+ * limite estourava sem 429. A leitura que sobra é só fast-path: se o
+ * contador já estourou dentro da janela, rejeita sem escrever (flood
+ * pós-limite custa 1 SELECT, não 1 escrita). Tentativas de uma rajada
+ * que passaram pelo fast-path e estouram no upsert contam no contador
+ * (ele fica íntegro, acima do limite) e recebem `false`.
  */
 
 export const CREATE_LIMIT_PER_HOUR = 50;
@@ -40,6 +53,37 @@ export interface RateLimitDb {
   };
 }
 
+/**
+ * Incremento atômico do contador da chave, com reset de janela:
+ * janela vencida (ou chave nova) recomeça em 1 com `window_start`
+ * novo; dentro da janela, soma 1 sem tocar o início. Devolve o
+ * contador DEPOIS do incremento, lido do `RETURNING` da própria
+ * escrita — é esse valor, serializado pelo D1, que decide o limite
+ * numa rajada paralela.
+ */
+export async function incrementRateLimitCounter(
+  db: RateLimitDb,
+  key: string,
+  windowMs: number,
+  now: number = Date.now(),
+): Promise<number> {
+  const row = await db
+    .prepare(
+      'INSERT INTO join_attempts (code, failures, window_start) VALUES (?, 1, ?) ' +
+        'ON CONFLICT(code) DO UPDATE SET ' +
+        'failures = CASE WHEN ? - join_attempts.window_start >= ? THEN 1 ' +
+        'ELSE join_attempts.failures + 1 END, ' +
+        'window_start = CASE WHEN ? - join_attempts.window_start >= ? THEN ? ' +
+        'ELSE join_attempts.window_start END ' +
+        'RETURNING failures',
+    )
+    .bind(key, now, now, windowMs, now, windowMs, now)
+    .first<{ failures: number }>();
+  // O upsert sempre devolve a linha; sem ela, trata como estourado
+  // (fail-closed) em vez de liberar a tentativa.
+  return row?.failures ?? Number.MAX_SAFE_INTEGER;
+}
+
 export async function checkRateLimit(
   db: RateLimitDb,
   key: string,
@@ -47,6 +91,8 @@ export async function checkRateLimit(
   windowMs: number,
   now: number = Date.now(),
 ): Promise<boolean> {
+  // Fast-path de leitura: já estourou dentro da janela → rejeita sem
+  // escrever. A decisão de quem ainda cabe é sempre do upsert atômico.
   const row = await db
     .prepare('SELECT failures, window_start AS windowStart FROM join_attempts WHERE code = ?')
     .bind(key)
@@ -54,19 +100,19 @@ export async function checkRateLimit(
   if (row && row.failures >= maxAttempts && now - row.windowStart < windowMs) {
     return false;
   }
-  if (!row || now - row.windowStart >= windowMs) {
-    await db
-      .prepare(
-        'INSERT INTO join_attempts (code, failures, window_start) VALUES (?, 1, ?) ' +
-          'ON CONFLICT(code) DO UPDATE SET failures = 1, window_start = excluded.window_start',
-      )
-      .bind(key, now)
-      .run();
-  } else {
-    await db
-      .prepare('UPDATE join_attempts SET failures = failures + 1 WHERE code = ?')
-      .bind(key)
-      .run();
-  }
-  return true;
+  const failures = await incrementRateLimitCounter(db, key, windowMs, now);
+  return failures <= maxAttempts;
 }
+
+/**
+ * Limites do MCP (REQ-MCP-16), na mesma tabela e pelo mesmo
+ * `checkRateLimit`: escrita de dados e código novo por central,
+ * leitura por central, protocolo sem credencial por IP. Criar/entrar
+ * reusam os limites e as chaves do REST (create|/join-global|/<code>|),
+ * para o MCP não virar desvio do limite.
+ */
+export const MCP_WRITE_LIMIT_PER_HOUR = 300;
+export const MCP_READ_LIMIT_PER_HOUR = 600;
+export const MCP_CODE_LIMIT_PER_HOUR = 10;
+export const MCP_PROTOCOL_LIMIT_PER_HOUR = 300;
+export const MCP_LIMIT_WINDOW_MS = 60 * 60 * 1000;

@@ -18,3 +18,4 @@ marca o antigo como substituído).
 | [009](ADR-009-token-localstorage-url-worker.md) | Token no localStorage; esconder a URL do Worker é não-mitigação | Aceita (06/12/2026) |
 | [010](ADR-010-tmdb-chave-publica.md) | TMDB com token de leitura v4 no header, quando houver chave | Aceita, aguardando chave (T25) |
 | [011](ADR-011-sem-lockfile-e2e-ci-sintetico.md) | Sem lockfile; E2E só no CI; sintético valida o publicado | Aceita (20/12/2026) |
+| [012](ADR-012-mcp-handler-proprio-sem-oauth.md) | MCP com handler próprio, stateless e sem OAuth | Aceita (21/12/2026) |

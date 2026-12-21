@@ -43,22 +43,37 @@ import {
   CREATE_LIMIT_WINDOW_MS,
   JOIN_GLOBAL_LIMIT_PER_10_MIN,
   JOIN_GLOBAL_WINDOW_MS,
+  MCP_CODE_LIMIT_PER_HOUR,
+  MCP_LIMIT_WINDOW_MS,
+  MCP_PROTOCOL_LIMIT_PER_HOUR,
   checkRateLimit,
-} from './rate-limit';
-import { corsHeaders } from './cors';
+  incrementRateLimitCounter,
+} from './rate-limit.ts';
+import { corsHeaders, isMcpOriginAllowed, mcpCorsHeaders } from './cors.ts';
+import { COLLECTION_KEYS, type CollectionKey, type Person } from './mcp-catalog.ts';
+import { handleMcpRequest } from './mcp-protocol.ts';
+import {
+  dispatchTool,
+  emptySyncState,
+  type CoreResult,
+  type SyncItem,
+  type SyncState,
+  type Tombstone,
+} from './mcp-tools.ts';
 import {
   COLLECTION_LIMITS,
   MAX_SYNC_BODY_BYTES,
   MODULE_AREAS,
   SANITIZERS,
+  capTombstones,
   sanitizeDeleted,
-} from './validation';
+} from './validation.ts';
 import {
   INVITE_CODE_TTL_MS,
   generateInviteCode,
   isValidInviteCode,
   normalizeInviteCode,
-} from './invite-code';
+} from './invite-code.ts';
 import {
   buildLogEvent,
   buildMetricDataPoint,
@@ -68,74 +83,15 @@ import {
   routeLabel,
   sanitizeClientEvent,
   type RequestContext,
-} from './observability';
+} from './observability.ts';
 
 const MAX_JOIN_FAILURES = 10;
 const JOIN_WINDOW_MS = 10 * 60 * 1000;
 /** Vida útil do token de membro: 90 dias, renovado a cada uso (T24). */
 const TOKEN_TTL_MS = 90 * 24 * 3600 * 1000;
 
-type Person = 'leonardo' | 'julia';
-
-interface SyncItem {
-  id: string;
-  updatedAt?: number;
-  createdAt: number;
-  wantedBy?: string[];
-  wantedAt?: Record<string, number>;
-  ratingLeonardo?: number;
-  ratingJulia?: number;
-  fieldAt?: Record<string, number>;
-  [key: string]: unknown;
-}
-interface Tombstone {
-  id: string;
-  kind: string;
-  deletedAt: number;
-}
-/** SyncStateV2 (F3): títulos/rolês intocados + coleções dos módulos. */
-interface SyncState {
-  titles: SyncItem[];
-  roles: SyncItem[];
-  agenda: SyncItem[];
-  wedding: SyncItem[];
-  vendors: SyncItem[];
-  trips: SyncItem[];
-  incomes: SyncItem[];
-  expenses: SyncItem[];
-  wishes: SyncItem[];
-  market: SyncItem[];
-  deleted: Tombstone[];
-}
-const COLLECTION_KEYS = [
-  'titles',
-  'roles',
-  'agenda',
-  'wedding',
-  'vendors',
-  'trips',
-  'incomes',
-  'expenses',
-  'wishes',
-  'market',
-] as const;
-type CollectionKey = (typeof COLLECTION_KEYS)[number];
-
-function emptySyncState(): SyncState {
-  return {
-    titles: [],
-    roles: [],
-    agenda: [],
-    wedding: [],
-    vendors: [],
-    trips: [],
-    incomes: [],
-    expenses: [],
-    wishes: [],
-    market: [],
-    deleted: [],
-  };
-}
+// Person/CollectionKey/SyncItem/SyncState/Tombstone e emptySyncState
+// moram em mcp-catalog.ts/mcp-tools.ts (fonte única com a camada MCP).
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -201,7 +157,12 @@ function mergeStates(local: SyncState, remote: SyncState): SyncState {
     result[key] = merged;
     for (const item of merged) kept.add(item.id);
   }
-  result.deleted = [...deletedById.values()].filter((d) => !kept.has(d.id));
+  // Auto-cura: só os 1000 tombstones mais recentes sobrevivem ao
+  // merge; central envenenada com mais que isso volta a sincronizar
+  // em vez de tomar 413 para sempre (trade-off na spec, REQ-MCP-32).
+  result.deleted = capTombstones(
+    [...deletedById.values()].filter((d) => !kept.has(d.id)),
+  );
   return result;
 }
 
@@ -444,55 +405,71 @@ async function writeStateDiff(
   }
 }
 
-/** Resolve o casal a partir do token. Null = sem acesso.
+/** Resolve o membro a partir do token. Null = sem acesso.
  * T24 (REQ-SEC-02/REQ-SEC-08): token expirado (`expires_at` passado)
  * ou revogado (`revoked_at` — sempre NULL por enquanto, defesa em
- * profundidade) devolve 401; a cada uso autenticado o token é renovado
+ * profundidade) devolve null; a cada uso autenticado o token é renovado
  * (sliding: `expires_at = agora + 90 dias`) e `last_seen_at`/`last_ip`
- * são atualizados (auditoria mínima). */
-async function authCouple(db: D1Database, req: Request): Promise<string | null> {
-  const header = req.headers.get('Authorization') ?? '';
-  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+ * são atualizados (auditoria mínima). A pessoa vem da linha do token —
+ * é ela que a camada MCP usa para voto/nota (REQ-MCP-15/25). */
+async function authMember(
+  db: D1Database,
+  token: string,
+  ip: string,
+): Promise<{ coupleId: string; person: Person } | null> {
   if (!token) return null;
   const hash = await sha256Hex(token);
   const row = await db
     .prepare(
-      'SELECT couple_id, expires_at AS expiresAt, revoked_at AS revokedAt FROM couple_members WHERE token_hash = ?',
+      'SELECT couple_id, person, expires_at AS expiresAt, revoked_at AS revokedAt FROM couple_members WHERE token_hash = ?',
     )
     .bind(hash)
-    .first<{ couple_id: string; expiresAt: number | null; revokedAt: number | null }>();
+    .first<{
+      couple_id: string;
+      person: Person;
+      expiresAt: number | null;
+      revokedAt: number | null;
+    }>();
   if (!row) return null;
   const now = Date.now();
   if (row.revokedAt !== null) return null;
   if (row.expiresAt !== null && now > row.expiresAt) return null;
-  const ip = req.headers.get('CF-Connecting-IP') ?? 'unknown';
   await db
     .prepare(
       'UPDATE couple_members SET expires_at = ?, last_seen_at = ?, last_ip = ? WHERE token_hash = ?',
     )
     .bind(now + TOKEN_TTL_MS, now, ip, hash)
     .run();
-  return row.couple_id;
+  return { coupleId: row.couple_id, person: row.person };
+}
+
+async function authCouple(db: D1Database, req: Request): Promise<string | null> {
+  const header = req.headers.get('Authorization') ?? '';
+  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+  const member = await authMember(db, token, req.headers.get('CF-Connecting-IP') ?? 'unknown');
+  return member?.coupleId ?? null;
 }
 
 function isPerson(value: unknown): value is Person {
   return value === 'leonardo' || value === 'julia';
 }
 
-async function handleCoupleCreate(db: D1Database, req: Request): Promise<Response> {
-  const body = (await req.json().catch(() => ({}))) as { person?: unknown };
-  if (!isPerson(body.person)) return json({ error: 'person inválido' }, 400);
+/**
+ * Núcleo de criar central (REST e MCP compartilham): devolve resultado
+ * estruturado; cada transporte monta a sua resposta. Rate limit, código
+ * de 8 e token são os mesmos nos dois (REQ-MCP-11/16).
+ */
+async function createCoupleCore(
+  db: D1Database,
+  person: unknown,
+  ip: string,
+): Promise<CoreResult> {
+  if (!isPerson(person)) return { status: 400, kind: 'invalid' };
   // Rate limit (T23, AD-015): 50 creates por IP por hora → 429 no 51º.
-  const ip = req.headers.get('CF-Connecting-IP') ?? 'unknown';
   if (
-    !(await checkRateLimit(
-      db,
-      `create|${ip}`,
-      CREATE_LIMIT_PER_HOUR,
-      CREATE_LIMIT_WINDOW_MS,
-    ))
+    !(await checkRateLimit(db, `create|${ip}`, CREATE_LIMIT_PER_HOUR, CREATE_LIMIT_WINDOW_MS))
   ) {
-    return json({ error: 'muitas centrais criadas, tente mais tarde' }, 429);
+    return { status: 429, kind: 'rate_limited' };
   }
   const coupleId = crypto.randomUUID();
   const now = Date.now();
@@ -510,27 +487,57 @@ async function handleCoupleCreate(db: D1Database, req: Request): Promise<Respons
       code = generateInviteCode(); // colisão de código: tenta outro
     }
   }
-  if (!created) return json({ error: 'não consegui criar a central, tente de novo' }, 500);
+  if (!created) return { status: 500, kind: 'error' };
   const token = newToken();
   await db
     .prepare(
       'INSERT INTO couple_members (id, couple_id, person, token_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)',
     )
-    .bind(crypto.randomUUID(), coupleId, body.person, await sha256Hex(token), now, now + TOKEN_TTL_MS)
+    .bind(crypto.randomUUID(), coupleId, person, await sha256Hex(token), now, now + TOKEN_TTL_MS)
     .run();
-  return json({ coupleId, code, memberToken: token }, 201);
+  return {
+    status: 201,
+    kind: 'ok',
+    data: { coupleId, code, codeExpiresAt: now + INVITE_CODE_TTL_MS, memberToken: token },
+  };
 }
 
-async function handleCoupleJoin(db: D1Database, req: Request): Promise<Response> {
-  const body = (await req.json().catch(() => ({}))) as { code?: unknown; person?: unknown };
-  const code = typeof body.code === 'string' ? normalizeInviteCode(body.code) : '';
-  if (!isValidInviteCode(code) || !isPerson(body.person)) {
-    return json({ error: 'código ou person inválido' }, 400);
+async function handleCoupleCreate(db: D1Database, req: Request): Promise<Response> {
+  const body = (await req.json().catch(() => ({}))) as { person?: unknown };
+  const result = await createCoupleCore(
+    db,
+    body.person,
+    req.headers.get('CF-Connecting-IP') ?? 'unknown',
+  );
+  if (result.kind === 'invalid') return json({ error: 'person inválido' }, 400);
+  if (result.kind === 'rate_limited') {
+    return json({ error: 'muitas centrais criadas, tente mais tarde' }, 429);
+  }
+  if (result.kind !== 'ok' || !result.data) {
+    return json({ error: 'não consegui criar a central, tente de novo' }, 500);
+  }
+  const { coupleId, code, memberToken } = result.data;
+  return json({ coupleId, code, memberToken }, 201);
+}
+
+/**
+ * Núcleo de entrar com código (REST e MCP compartilham): mesmos limites
+ * globais e por (código, IP), mesma expiração e mesmo erro genérico
+ * para código inexistente ou expirado (REQ-MCP-14/16).
+ */
+async function joinCoupleCore(
+  db: D1Database,
+  rawCode: unknown,
+  person: unknown,
+  ip: string,
+): Promise<CoreResult> {
+  const code = typeof rawCode === 'string' ? normalizeInviteCode(rawCode) : '';
+  if (!isValidInviteCode(code) || !isPerson(person)) {
+    return { status: 400, kind: 'invalid' };
   }
   // Rate limit global (T23, AD-015): 30 tentativas por IP em 10 min,
   // independente do código — é o que fecha a varredura de códigos
   // distintos (o limite por (código, IP) abaixo não a pegaria).
-  const ip = req.headers.get('CF-Connecting-IP') ?? 'unknown';
   if (
     !(await checkRateLimit(
       db,
@@ -539,7 +546,7 @@ async function handleCoupleJoin(db: D1Database, req: Request): Promise<Response>
       JOIN_GLOBAL_WINDOW_MS,
     ))
   ) {
-    return json({ error: 'muitas tentativas, tente mais tarde' }, 429);
+    return { status: 429, kind: 'rate_limited' };
   }
   // Rate limit: 10 falhas por código E IP em 10 minutos. A chave inclui o IP
   // para um atacante não conseguir travar o código do casal errando de propósito.
@@ -550,23 +557,13 @@ async function handleCoupleJoin(db: D1Database, req: Request): Promise<Response>
     .bind(attemptKey)
     .first<{ failures: number; windowStart: number }>();
   if (attempt && attempt.failures >= MAX_JOIN_FAILURES && now - attempt.windowStart < JOIN_WINDOW_MS) {
-    return json({ error: 'muitas tentativas, tente mais tarde' }, 429);
+    return { status: 429, kind: 'rate_limited' };
   }
+  // Falha conta com o mesmo incremento atômico dos outros limites:
+  // rajada paralela de palpites não perde incremento nem zera a
+  // janela (o read-then-write anterior perdia os dois).
   const fail = async () => {
-    if (!attempt || now - attempt.windowStart >= JOIN_WINDOW_MS) {
-      await db
-        .prepare(
-          'INSERT INTO join_attempts (code, failures, window_start) VALUES (?, 1, ?) ' +
-            'ON CONFLICT(code) DO UPDATE SET failures = 1, window_start = excluded.window_start',
-        )
-        .bind(attemptKey, now)
-        .run();
-    } else {
-      await db
-        .prepare('UPDATE join_attempts SET failures = failures + 1 WHERE code = ?')
-        .bind(attemptKey)
-        .run();
-    }
+    await incrementRateLimitCounter(db, attemptKey, JOIN_WINDOW_MS, now);
   };
   const couple = await db
     .prepare('SELECT id, code_expires_at AS codeExpiresAt FROM couples WHERE code = ?')
@@ -577,7 +574,7 @@ async function handleCoupleJoin(db: D1Database, req: Request): Promise<Response>
   // migração 0003 sem backfill — tratado como não-expirado.
   if (!couple || (couple.codeExpiresAt !== null && now > couple.codeExpiresAt)) {
     await fail();
-    return json({ error: 'central não encontrada' }, 404);
+    return { status: 404, kind: 'not_found' };
   }
   const token = newToken();
   // B5: INSERT simples, sem ON CONFLICT(couple_id, person) — cada join
@@ -588,20 +585,52 @@ async function handleCoupleJoin(db: D1Database, req: Request): Promise<Response>
     .prepare(
       'INSERT INTO couple_members (id, couple_id, person, token_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)',
     )
-    .bind(crypto.randomUUID(), couple.id, body.person, await sha256Hex(token), now, now + TOKEN_TTL_MS)
+    .bind(crypto.randomUUID(), couple.id, person, await sha256Hex(token), now, now + TOKEN_TTL_MS)
     .run();
   await db.prepare('DELETE FROM join_attempts WHERE code = ?').bind(attemptKey).run();
-  return json({ coupleId: couple.id, memberToken: token });
+  return { status: 200, kind: 'ok', data: { coupleId: couple.id, memberToken: token } };
+}
+
+async function handleCoupleJoin(db: D1Database, req: Request): Promise<Response> {
+  const body = (await req.json().catch(() => ({}))) as { code?: unknown; person?: unknown };
+  const result = await joinCoupleCore(
+    db,
+    body.code,
+    body.person,
+    req.headers.get('CF-Connecting-IP') ?? 'unknown',
+  );
+  if (result.kind === 'invalid') return json({ error: 'código ou person inválido' }, 400);
+  if (result.kind === 'rate_limited') {
+    return json({ error: 'muitas tentativas, tente mais tarde' }, 429);
+  }
+  if (result.kind === 'not_found') return json({ error: 'central não encontrada' }, 404);
+  if (result.kind !== 'ok' || !result.data) {
+    return json({ error: 'central não encontrada' }, 404);
+  }
+  const { coupleId, memberToken } = result.data;
+  return json({ coupleId, memberToken });
 }
 
 /**
- * POST /api/couple/regenerate-code — gera um NOVO código de convite de
- * 8 caracteres para a central do token, invalida o anterior e devolve
- * o novo (REQ-SEC-07). Sem ele, o casal travaria quando o código
- * expirasse (7 dias) sem ter como entrar de novo. Exige token válido
- * (o `fetch` já autenticou antes de chegar aqui).
+ * Núcleo de gerar código novo (REST e MCP compartilham): novo código de
+ * 8 caracteres para a central, invalida o anterior (REQ-SEC-07).
  */
-async function handleRegenerateCode(db: D1Database, coupleId: string): Promise<Response> {
+async function regenerateCodeCore(db: D1Database, coupleId: string): Promise<CoreResult> {
+  // Limite de 10/hora por central no núcleo, compartilhado entre REST
+  // e central_codigo_novo (mesma chave/contador): nenhum transporte
+  // vira desvio do limite do outro. No REST é bugfix de segurança
+  // declarado na spec (REQ-MCP-32): antes regenerar era ilimitado e a
+  // cadeia código-novo → entrar como outra pessoa não tinha teto.
+  if (
+    !(await checkRateLimit(
+      db,
+      `mcp-code|${coupleId}`,
+      MCP_CODE_LIMIT_PER_HOUR,
+      MCP_LIMIT_WINDOW_MS,
+    ))
+  ) {
+    return { status: 429, kind: 'rate_limited' };
+  }
   const now = Date.now();
   let code = generateInviteCode();
   let updated = false;
@@ -617,8 +646,24 @@ async function handleRegenerateCode(db: D1Database, coupleId: string): Promise<R
       code = generateInviteCode(); // colisão com outra central: tenta outro
     }
   }
-  if (!updated) return json({ error: 'não consegui gerar o código, tente de novo' }, 500);
-  return json({ code });
+  if (!updated) return { status: 500, kind: 'error' };
+  return { status: 200, kind: 'ok', data: { code, codeExpiresAt: now + INVITE_CODE_TTL_MS } };
+}
+
+/**
+ * POST /api/couple/regenerate-code — sem ele, o casal travaria quando o
+ * código expirasse (7 dias) sem ter como entrar de novo. Exige token
+ * válido (o `fetch` já autenticou antes de chegar aqui).
+ */
+async function handleRegenerateCode(db: D1Database, coupleId: string): Promise<Response> {
+  const result = await regenerateCodeCore(db, coupleId);
+  if (result.kind === 'rate_limited') {
+    return json({ error: 'muitas tentativas, tente mais tarde' }, 429);
+  }
+  if (result.kind !== 'ok' || !result.data) {
+    return json({ error: 'não consegui gerar o código, tente de novo' }, 500);
+  }
+  return json({ code: result.data['code'] });
 }
 
 /** Telemetria do cliente: no máximo 20 eventos por lote, 16 KB. */
@@ -683,8 +728,112 @@ async function handleHealth(env: Env, ctx: RequestContext): Promise<Response> {
   }
 }
 
+/** Hoje no fuso do casal (dias do casamento e prazos do resumo MCP). */
+function todaySaoPaulo(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+/**
+ * POST /mcp (REQ-MCP-30/31): Origin presente fora da allowlist é 403
+ * antes de qualquer leitura de corpo ou D1; sem Origin processa
+ * (cliente MCP não é browser). OPTIONS de origem permitida é preflight
+ * com CORS espelhado; GET/DELETE (e qualquer outro método) é 405.
+ */
+async function handleMcpRoute(
+  req: Request,
+  env: Env,
+  ctx: RequestContext,
+): Promise<Response> {
+  const origin = req.headers.get('Origin');
+  if (origin !== null && !isMcpOriginAllowed(origin)) {
+    ctx.mcpMethod = 'other';
+    ctx.mcpTool = 'none';
+    ctx.mcpOutcome = 'protocol_error';
+    const res = json(
+      { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'origem não permitida' } },
+      403,
+    );
+    const headers = new Headers(res.headers);
+    headers.set('Cache-Control', 'no-store');
+    return new Response(res.body, { status: res.status, headers });
+  }
+  const cors = mcpCorsHeaders(req);
+  const withMcpCors = (res: Response): Response => {
+    const headers = new Headers(res.headers);
+    for (const [k, v] of Object.entries(cors)) headers.set(k, v);
+    // Toda resposta do /mcp é no-store (inclusive OPTIONS/405/202):
+    // corpo pode carregar token, código ou dado do casal.
+    headers.set('Cache-Control', 'no-store');
+    return new Response(res.body, { status: res.status, headers });
+  };
+  if (req.method === 'OPTIONS') {
+    return withMcpCors(new Response(null, { status: 204 }));
+  }
+  if (req.method !== 'POST') {
+    ctx.mcpMethod = 'other';
+    ctx.mcpTool = 'none';
+    ctx.mcpOutcome = 'protocol_error';
+    const res = json(
+      { jsonrpc: '2.0', id: null, error: { code: -32601, message: 'método não permitido' } },
+      405,
+    );
+    const headers = new Headers(res.headers);
+    headers.set('Allow', 'POST, OPTIONS');
+    return withMcpCors(new Response(res.body, { status: res.status, headers }));
+  }
+  const ip = req.headers.get('CF-Connecting-IP') ?? 'unknown';
+  const result = await handleMcpRequest(
+    req,
+    {
+      dispatch: (name, args, callCtx) =>
+        dispatchTool(
+          {
+            createCouple: (person, callIp) => createCoupleCore(env.DB, person, callIp),
+            joinCouple: (code, person, callIp) => joinCoupleCore(env.DB, code, person, callIp),
+            regenerateCode: (coupleId) => regenerateCodeCore(env.DB, coupleId),
+            authMember: (token, callIp) => authMember(env.DB, token, callIp),
+            readState: (coupleId) => readState(env.DB, coupleId),
+            mergeStates,
+            writeStateDiff: (coupleId, before, after) =>
+              writeStateDiff(env.DB, coupleId, before, after),
+            sanitize: (collection, item) =>
+              SANITIZERS[collection](item) as SyncItem | null,
+            checkRateLimit: (key, maxAttempts, windowMs) =>
+              checkRateLimit(env.DB, key, maxAttempts, windowMs),
+            now: () => Date.now(),
+            newId: () => crypto.randomUUID(),
+            today: todaySaoPaulo,
+          },
+          name,
+          args,
+          callCtx,
+        ),
+      checkProtocolRateLimit: (callIp) =>
+        checkRateLimit(
+          env.DB,
+          `mcp-protocol|${callIp}`,
+          MCP_PROTOCOL_LIMIT_PER_HOUR,
+          MCP_LIMIT_WINDOW_MS,
+        ),
+    },
+    { authorization: req.headers.get('Authorization'), ip },
+  );
+  ctx.mcpMethod = result.mcpMethod;
+  ctx.mcpTool = result.mcpTool;
+  ctx.mcpOutcome = result.outcome;
+  return withMcpCors(result.response);
+}
+
 async function route(req: Request, env: Env, ctx: RequestContext): Promise<Response> {
   const url = new URL(req.url);
+  if (url.pathname === '/mcp') {
+    return handleMcpRoute(req, env, ctx);
+  }
   if (req.method === 'OPTIONS') {
     return withCors(new Response(null, { status: 204 }), req);
   }
@@ -715,7 +864,10 @@ async function route(req: Request, env: Env, ctx: RequestContext): Promise<Respo
       deleted: state.deleted.length,
       payloadBytes: 0,
     };
-    return withCors(json(state), req);
+    // GET também respeita o teto (auto-cura): D1 legado acima de 1000
+    // tombstones responde só os mais recentes; a poda definitiva das
+    // linhas acontece no próximo PUT, pelo merge + writeStateDiff.
+    return withCors(json({ ...state, deleted: capTombstones(state.deleted) }), req);
   }
   if (url.pathname === '/api/sync' && req.method === 'PUT') {
     // T24 (REQ-SEC-06): 413 se o corpo passa de 256 KB — checa o
@@ -760,8 +912,11 @@ async function route(req: Request, env: Env, ctx: RequestContext): Promise<Respo
       payloadBytes,
     };
     // Tetos por coleção (413). Wedding é singleton: extras inválidos
-    // são descartados na sanitização, sem 413.
-    for (const key of [...COLLECTION_KEYS, 'deleted'] as const) {
+    // são descartados na sanitização, sem 413. `deleted` também não dá
+    // 413: tombstone acima do teto é podado no merge (auto-cura),
+    // senão uma central com >1000 tombstones travava o sync para
+    // sempre. O teto de corpo (256 KB) continua valendo para todos.
+    for (const key of COLLECTION_KEYS) {
       const list = present(key);
       if (list && key !== 'wedding' && list.length > (COLLECTION_LIMITS[key] ?? 0)) {
         return withCors(json({ error: 'estado muito grande' }, 413), req);
