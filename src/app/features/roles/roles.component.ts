@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ROLE_TYPES, RoleType } from '../../domain/catalog/role';
 import { RolesFacade } from '../../presentation/roles/roles.facade';
@@ -7,6 +7,7 @@ import { RoleCardComponent } from '../../shared/role-card/role-card.component';
 /** Rolês (REQ-06 a 08, 10): ideia → juntos → feito, com tipo, lugar, custo e data. */
 @Component({
   selector: 'app-roles',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule, RoleCardComponent],
   template: `
     <section aria-labelledby="roles-heading">
@@ -51,12 +52,12 @@ import { RoleCardComponent } from '../../shared/role-card/role-card.component';
             <input type="date" [(ngModel)]="date" name="date" />
           </label>
         </div>
-        <button type="submit" class="primary" [disabled]="!title().trim()">
+        <button type="submit" class="primary" [disabled]="!canAdd()">
           Adicionar rolê
         </button>
       </form>
 
-      @for (group of groups(); track group.key) {
+      @for (group of facade.groups(); track group.key) {
         <section class="list-group">
           <h3>{{ group.label }}</h3>
           @if (group.items.length === 0) {
@@ -64,7 +65,12 @@ import { RoleCardComponent } from '../../shared/role-card/role-card.component';
           } @else {
             <div class="cards">
               @for (item of group.items; track item.id) {
-                <app-role-card [item]="item" />
+                <app-role-card
+                  [item]="item"
+                  (toggleWanted)="facade.toggleWanted(item.id, $event)"
+                  (statusChange)="facade.setStatus(item.id, $event)"
+                  (remove)="facade.remove(item.id)"
+                />
               }
             </div>
           }
@@ -191,47 +197,7 @@ export class RolesComponent {
   protected readonly cost = signal<number | undefined>(undefined);
   protected readonly date = signal('');
 
-  protected groups = () => {
-    const lists = this.facade.lists();
-    return [
-      {
-        key: 'unmarked',
-        label: 'Ainda sem marcação',
-        items: lists.unmarked,
-        empty: 'Nada sem marcação por aqui.',
-      },
-      {
-        key: 'together',
-        label: 'Ir juntos',
-        items: lists.together,
-        empty: 'Quando os dois marcarem o mesmo rolê, ele aparece aqui.',
-      },
-      {
-        key: 'leo',
-        label: 'Só o Leo quer',
-        items: lists.onlyLeonardo,
-        empty: 'Nada só do Leo por aqui.',
-      },
-      {
-        key: 'julia',
-        label: 'Só a Júlia quer',
-        items: lists.onlyJulia,
-        empty: 'Nada só da Júlia por aqui.',
-      },
-      {
-        key: 'doing',
-        label: 'Fazendo',
-        items: lists.doing,
-        empty: 'Nada em andamento.',
-      },
-      {
-        key: 'done',
-        label: 'Já fomos',
-        items: lists.done,
-        empty: 'Nenhum rolê feito ainda.',
-      },
-    ];
-  };
+  protected readonly canAdd = computed(() => this.title().trim().length > 0);
 
   protected addRole(): void {
     const title = this.title().trim();

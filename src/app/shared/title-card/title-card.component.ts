@@ -1,13 +1,17 @@
-import { Component, inject, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { PEOPLE } from '../../domain/catalog/person';
-import { TitleItem } from '../../domain/catalog/title';
-import { TitlesFacade } from '../../presentation/titles/titles.facade';
+import { isTogether, PEOPLE, PersonId } from '../../domain/catalog/person';
+import { TitleItem, TitleStatus } from '../../domain/catalog/title';
 import { StarRatingComponent } from '../star-rating/star-rating.component';
 
-/** Um título na lista: pôster, quem marcou, status e notas de 1 a 5. */
+/**
+ * Um título na lista: pôster, quem marcou, status e notas de 1 a 5.
+ * Card burro (T17): só input/output, nenhum acesso a estado/facade —
+ * o pai trata os outputs chamando a facade.
+ */
 @Component({
   selector: 'app-title-card',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule, StarRatingComponent],
   template: `
     <article class="card" [class.together]="isTogether()">
@@ -32,7 +36,7 @@ import { StarRatingComponent } from '../star-rating/star-rating.component';
             type="text"
             placeholder="Ex.: Netflix, Prime Video…"
             [ngModel]="item().whereToWatch ?? ''"
-            (ngModelChange)="facade.setWhereToWatch(item().id, $event)"
+            (ngModelChange)="whereToWatchChange.emit($event)"
           />
         </label>
 
@@ -40,20 +44,20 @@ import { StarRatingComponent } from '../star-rating/star-rating.component';
           <button
             type="button"
             class="want leo"
-            [class.on]="item().wantedBy.includes('leonardo')"
-            [attr.aria-pressed]="item().wantedBy.includes('leonardo')"
-            (click)="facade.toggleWanted(item().id, 'leonardo')"
+            [class.on]="leoWants()"
+            [attr.aria-pressed]="leoWants()"
+            (click)="toggleWanted.emit('leonardo')"
           >
-            {{ item().wantedBy.includes('leonardo') ? '✓ Leo quer' : 'Leo quer ver' }}
+            {{ leoWants() ? '✓ Leo quer' : 'Leo quer ver' }}
           </button>
           <button
             type="button"
             class="want julia"
-            [class.on]="item().wantedBy.includes('julia')"
-            [attr.aria-pressed]="item().wantedBy.includes('julia')"
-            (click)="facade.toggleWanted(item().id, 'julia')"
+            [class.on]="juliaWants()"
+            [attr.aria-pressed]="juliaWants()"
+            (click)="toggleWanted.emit('julia')"
           >
-            {{ item().wantedBy.includes('julia') ? '✓ Júlia quer' : 'Júlia quer ver' }}
+            {{ juliaWants() ? '✓ Júlia quer' : 'Júlia quer ver' }}
           </button>
         </div>
 
@@ -62,14 +66,14 @@ import { StarRatingComponent } from '../star-rating/star-rating.component';
             Status
             <select
               [ngModel]="item().status"
-              (ngModelChange)="facade.setStatus(item().id, $event)"
+              (ngModelChange)="statusChange.emit($event)"
             >
               <option value="quero">Quero ver</option>
               <option value="assistindo">Assistindo</option>
               <option value="assistido">Já vimos</option>
             </select>
           </label>
-          <button type="button" class="remove" (click)="facade.remove(item().id)">
+          <button type="button" class="remove" (click)="remove.emit()">
             Remover
           </button>
         </div>
@@ -81,7 +85,7 @@ import { StarRatingComponent } from '../star-rating/star-rating.component';
               <app-star-rating
                 [value]="item().ratingLeonardo"
                 label="Nota do Leonardo"
-                (rated)="facade.setRating(item().id, 'leonardo', $event)"
+                (rated)="ratingChange.emit({ person: 'leonardo', stars: $event })"
               />
             </div>
             <div>
@@ -89,7 +93,7 @@ import { StarRatingComponent } from '../star-rating/star-rating.component';
               <app-star-rating
                 [value]="item().ratingJulia"
                 label="Nota da Júlia"
-                (rated)="facade.setRating(item().id, 'julia', $event)"
+                (rated)="ratingChange.emit({ person: 'julia', stars: $event })"
               />
             </div>
           </div>
@@ -253,11 +257,15 @@ import { StarRatingComponent } from '../star-rating/star-rating.component';
 })
 export class TitleCardComponent {
   readonly item = input.required<TitleItem>();
-  protected readonly facade = inject(TitlesFacade);
-  protected readonly people = PEOPLE;
 
-  protected isTogether(): boolean {
-    const w = this.item().wantedBy;
-    return w.includes('leonardo') && w.includes('julia');
-  }
+  readonly toggleWanted = output<PersonId>();
+  readonly statusChange = output<TitleStatus>();
+  readonly ratingChange = output<{ person: PersonId; stars: number }>();
+  readonly whereToWatchChange = output<string>();
+  readonly remove = output<void>();
+
+  protected readonly people = PEOPLE;
+  protected readonly leoWants = computed(() => this.item().wantedBy.includes('leonardo'));
+  protected readonly juliaWants = computed(() => this.item().wantedBy.includes('julia'));
+  protected readonly isTogether = computed(() => isTogether(this.item().wantedBy));
 }

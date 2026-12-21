@@ -1,12 +1,16 @@
 import { CurrencyPipe } from '@angular/common';
-import { Component, inject, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RoleItem } from '../../domain/catalog/role';
-import { RolesFacade } from '../../presentation/roles/roles.facade';
+import { isTogether, PersonId } from '../../domain/catalog/person';
+import { RoleItem, RoleStatus } from '../../domain/catalog/role';
 
-/** Um rolê na lista: tipo, lugar, custo, data, quem marcou e status. */
+/**
+ * Um rolê na lista: tipo, lugar, custo, data, quem marcou e status.
+ * Card burro (T17): só input/output — o pai trata os outputs.
+ */
 @Component({
   selector: 'app-role-card',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule, CurrencyPipe],
   template: `
     <article class="card" [class.together]="isTogether()">
@@ -28,32 +32,32 @@ import { RolesFacade } from '../../presentation/roles/roles.facade';
           <button
             type="button"
             class="want leo"
-            [class.on]="item().wantedBy.includes('leonardo')"
-            [attr.aria-pressed]="item().wantedBy.includes('leonardo')"
-            (click)="facade.toggleWanted(item().id, 'leonardo')"
+            [class.on]="leoWants()"
+            [attr.aria-pressed]="leoWants()"
+            (click)="toggleWanted.emit('leonardo')"
           >
-            {{ item().wantedBy.includes('leonardo') ? '✓ Leo quer' : 'Leo quer ir' }}
+            {{ leoWants() ? '✓ Leo quer' : 'Leo quer ir' }}
           </button>
           <button
             type="button"
             class="want julia"
-            [class.on]="item().wantedBy.includes('julia')"
-            [attr.aria-pressed]="item().wantedBy.includes('julia')"
-            (click)="facade.toggleWanted(item().id, 'julia')"
+            [class.on]="juliaWants()"
+            [attr.aria-pressed]="juliaWants()"
+            (click)="toggleWanted.emit('julia')"
           >
-            {{ item().wantedBy.includes('julia') ? '✓ Júlia quer' : 'Júlia quer ir' }}
+            {{ juliaWants() ? '✓ Júlia quer' : 'Júlia quer ir' }}
           </button>
         </div>
         <div class="status-row">
           <label>
             Status
-            <select [ngModel]="item().status" (ngModelChange)="facade.setStatus(item().id, $event)">
+            <select [ngModel]="item().status" (ngModelChange)="statusChange.emit($event)">
               <option value="ideia">Ideia</option>
               <option value="fazendo">Fazendo</option>
               <option value="feito">Já fomos</option>
             </select>
           </label>
-          <button type="button" class="remove" (click)="facade.remove(item().id)">Remover</button>
+          <button type="button" class="remove" (click)="remove.emit()">Remover</button>
         </div>
       </div>
     </article>
@@ -168,10 +172,12 @@ import { RolesFacade } from '../../presentation/roles/roles.facade';
 })
 export class RoleCardComponent {
   readonly item = input.required<RoleItem>();
-  protected readonly facade = inject(RolesFacade);
 
-  protected isTogether(): boolean {
-    const w = this.item().wantedBy;
-    return w.includes('leonardo') && w.includes('julia');
-  }
+  readonly toggleWanted = output<PersonId>();
+  readonly statusChange = output<RoleStatus>();
+  readonly remove = output<void>();
+
+  protected readonly leoWants = computed(() => this.item().wantedBy.includes('leonardo'));
+  protected readonly juliaWants = computed(() => this.item().wantedBy.includes('julia'));
+  protected readonly isTogether = computed(() => isTogether(this.item().wantedBy));
 }
