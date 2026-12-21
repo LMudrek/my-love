@@ -252,8 +252,9 @@ export function parseWeddingConfig(value: unknown): WeddingConfig | null {
   const base = baseModuleItem(value, WEDDING_FIELDS);
   if (!base || base.id !== WEDDING_CONFIG_ID) return null;
   const date = parseClearableDate(value['date']);
-  if (date === undefined) return null;
-  return { ...base, id: WEDDING_CONFIG_ID, date };
+  const estimatedTotalBRL = parseClearableMoney(value['estimatedTotalBRL']);
+  if (date === undefined || estimatedTotalBRL === undefined) return null;
+  return { ...base, id: WEDDING_CONFIG_ID, date, estimatedTotalBRL };
 }
 
 export function parseVendorItem(value: unknown): VendorItem | null {
@@ -265,6 +266,10 @@ export function parseVendorItem(value: unknown): VendorItem | null {
   const notes = parseClearableText(value['notes'], MAX_NOTES);
   const totalBRL = parseClearableMoney(value['totalBRL']);
   const paidBRL = parseClearableMoney(value['paidBRL']);
+  // Campos novos (quem pagou): ausentes em dado antigo viram null.
+  const paidByLeonardoBRL = parseClearableMoney(value['paidByLeonardoBRL']);
+  const paidByJuliaBRL = parseClearableMoney(value['paidByJuliaBRL']);
+  const estimatedBRL = parseClearableMoney(value['estimatedBRL']);
   const dueDate = parseClearableDate(value['dueDate']);
   const status = asEnum(value['status'], VENDOR_STATUSES);
   if (
@@ -275,12 +280,15 @@ export function parseVendorItem(value: unknown): VendorItem | null {
     notes === null ||
     totalBRL === undefined ||
     paidBRL === undefined ||
+    paidByLeonardoBRL === undefined ||
+    paidByJuliaBRL === undefined ||
+    estimatedBRL === undefined ||
     dueDate === undefined ||
     !status
   ) {
     return null;
   }
-  return { ...base, name, service, contact, totalBRL, paidBRL, dueDate, notes, status };
+  return { ...base, name, service, contact, totalBRL, paidBRL, paidByLeonardoBRL, paidByJuliaBRL, estimatedBRL, dueDate, notes, status };
 }
 
 export function parseTripItem(value: unknown): TripItem | null {

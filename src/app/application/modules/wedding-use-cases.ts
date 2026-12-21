@@ -52,3 +52,14 @@ export function advanceVendorStatus(deps: CatalogDeps, id: string): void {
 export function removeVendor(deps: CatalogDeps, id: string): void {
   deps.state.set(removeFromState(deps.state.get(), 'vendors', id, deps.clock.now()));
 }
+
+/** Salva a estimativa original do casamento inteiro, preservando a data. */
+export function setWeddingEstimate(deps: CatalogDeps, estimatedTotalBRL: number | null): void {
+  const s = deps.state.get();
+  const now = deps.clock.now();
+  const current = s.wedding[0];
+  const config = current
+    ? editWeddingConfig(current, current.date, now, estimatedTotalBRL)
+    : createWeddingConfig(null, now, estimatedTotalBRL);
+  deps.state.set({ ...s, wedding: [config] });
+}

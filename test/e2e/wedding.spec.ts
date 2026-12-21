@@ -83,3 +83,134 @@ test('Casamento: estados vazios e validação do fornecedor', async ({ page }) =
   await expect(page.getByRole('button', { name: 'Adicionar fornecedor' })).toBeDisabled();
   await expect(page.getByText('Valores não podem ser negativos.')).toBeVisible();
 });
+
+test('Casamento: quem pagou quanto — divisão editável, resumo e selo', async ({ page }) => {
+  await seedState(page, {
+    vendors: [
+      makeVendor({
+        name: 'Fer e André Fotografia',
+        service: 'Fotografia',
+        totalBRL: 16000,
+        paidBRL: 4800,
+        paidByLeonardoBRL: 2400,
+        paidByJuliaBRL: 2400,
+        status: 'fechado',
+      }),
+      makeVendor({
+        name: 'GC Wedding',
+        service: 'Filmagem',
+        totalBRL: 13000,
+        paidBRL: 6500,
+        paidByLeonardoBRL: 6500,
+        paidByJuliaBRL: 0,
+        status: 'fechado',
+      }),
+    ],
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Casamento', exact: true }).click();
+
+  // Resumo por pessoa com barra rotulada (não só cor).
+  const paidBy = page.locator('.paid-by-summary');
+  await expect(paidBy.getByRole('heading', { name: 'Quem já pagou' })).toBeVisible();
+  await expect(paidBy).toContainText(/Leonardo/);
+  await expect(paidBy).toContainText(/8\.900,00/);
+  await expect(paidBy).toContainText(/Júlia/);
+  await expect(paidBy).toContainText(/2\.400,00/);
+  await expect(paidBy.locator('.paid-bar')).toHaveAttribute('aria-label', /Leonardo pagou/);
+
+  // Selos nos cards: dividido e só Leonardo.
+  const foto = page.locator('app-vendor-card', { hasText: 'Fer e André Fotografia' });
+  await expect(foto.locator('.paid-by')).toContainText(/Léo/);
+  await expect(foto.locator('.paid-by')).toContainText(/Ju/);
+  const gc = page.locator('app-vendor-card', { hasText: 'GC Wedding' });
+  await expect(gc.locator('.paid-by')).toContainText('pago pelo Leonardo');
+
+  // Editar a divisão pelo formulário atualiza resumo e selo.
+  await gc.getByRole('button', { name: 'Editar' }).click();
+  await expect(page.getByLabel('Pago pelo Leonardo (R$) (opcional)')).toHaveValue('6500');
+  await page.getByLabel('Pago pelo Leonardo (R$) (opcional)').fill('4000');
+  await page.getByLabel('Pago pela Júlia (R$) (opcional)').fill('2500');
+  await page.getByRole('button', { name: 'Salvar fornecedor' }).click();
+  await expect(gc.locator('.paid-by')).toContainText(/4\.000,00/);
+  await expect(paidBy).toContainText(/6\.400,00/);
+  await expect(paidBy).toContainText(/4\.900,00/);
+
+  // Soma da divisão maior que o já pago bloqueia salvar com o motivo.
+  await foto.getByRole('button', { name: 'Editar' }).click();
+  await page.getByLabel('Pago pelo Leonardo (R$) (opcional)').fill('4000');
+  await expect(page.getByRole('button', { name: 'Salvar fornecedor' })).toBeDisabled();
+  await expect(
+    page.getByText(/A soma do que cada um pagou não pode passar do já pago/),
+  ).toBeVisible();
+});
+
+test('Casamento: sem divisão registrada, resumo é honesto e sem selo', async ({ page }) => {
+  await seedState(page, {
+    vendors: [
+      makeVendor({ name: 'Buffet', totalBRL: 20000, paidBRL: 5000, status: 'fechado' }),
+    ],
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Casamento', exact: true }).click();
+  await expect(page.locator('.paid-by-summary')).toContainText(/Ainda não registraram quem pagou/);
+  await expect(page.locator('app-vendor-card .paid-by')).toHaveCount(0);
+});
+
+test('Casamento: estimativa x realidade e edição da estimativa', async ({ page }) => {
+  await seedState(page, {
+    wedding: [
+      {
+        id: 'casamento-data',
+        date: '2028-08-19',
+        estimatedTotalBRL: 246655,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      },
+    ],
+    vendors: [
+      makeVendor({
+        name: 'Fer e André Fotografia',
+        totalBRL: 16000,
+        paidBRL: 4800,
+        estimatedBRL: 13500,
+        status: 'fechado',
+      }),
+      makeVendor({
+        name: 'Cinco Elementos',
+        totalBRL: 28000,
+        paidBRL: 5600,
+        estimatedBRL: 28000,
+        status: 'fechado',
+      }),
+    ],
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Casamento', exact: true }).click();
+
+  const estimate = page.locator('.estimate');
+  await expect(estimate.getByRole('heading', { name: 'Estimativa x realidade' })).toBeVisible();
+  await expect(estimate).toContainText(/246\.655,00/);
+  await expect(estimate).toContainText(/44\.000,00/);
+  await expect(estimate).toContainText(/18% do estimado/);
+  await expect(estimate).toContainText(/Ainda falta fechar cerca de/);
+  await expect(estimate).toContainText(/205\.155,00/);
+
+  // Card: acima do estimado e dentro do estimado.
+  const foto = page.locator('app-vendor-card', { hasText: 'Fer e André Fotografia' });
+  await expect(foto.locator('.estimate-line')).toContainText(/estimado/);
+  await expect(foto.locator('.estimate-line')).toContainText(/\+19%/);
+  const local = page.locator('app-vendor-card', { hasText: 'Cinco Elementos' });
+  await expect(local.locator('.estimate-line')).toContainText('dentro do estimado');
+
+  // Editar a estimativa do fornecedor e a estimativa total.
+  await foto.getByRole('button', { name: 'Editar' }).click();
+  await expect(page.getByLabel('Quanto tínhamos estimado (R$) (opcional)')).toHaveValue('13500');
+  await page.getByLabel('Quanto tínhamos estimado (R$) (opcional)').fill('16000');
+  await page.getByRole('button', { name: 'Salvar fornecedor' }).click();
+  await expect(foto.locator('.estimate-line')).toContainText('dentro do estimado');
+
+  await page.getByLabel('Estimativa de tudo (R$)').fill('250000');
+  await page.getByRole('button', { name: 'Salvar estimativa' }).click();
+  await expect(estimate).toContainText(/250\.000,00/);
+});

@@ -39,6 +39,8 @@ Casamento, Viagens, Desejos, Mercado, Renda, Gastos**. A abertura do app
 | Início | Dashboard derivado (sem dados próprios): saudação, países visitados, resumos navegáveis, próximos compromissos |
 | Compromisso | Item da Agenda: título, data, hora opcional, tipo (compromisso, aniversário, viagem, casamento). Aniversário recorre por mês-dia |
 | Fornecedor | Item do Casamento: serviço, contato, valor total, já pago, próximo prazo; estado Cotando → Fechado. Só Fechado entra no resumo financeiro |
+| Estimativa x realidade | Estimativa original do casamento (`estimatedTotalBRL` na configuração + `estimatedBRL` por fornecedor) comparada ao já fechado/pago; categorias não fechadas vivem só no total estimado, sem virar fornecedor "cotando" |
+| Quem pagou quanto | Divisão editável do já pago de um fornecedor entre Leonardo e Júlia (`paidByLeonardoBRL`/`paidByJuliaBRL`); o resumo "Quem já pagou" soma só os fechados. Sem divisão registrada, nenhum selo é inventado |
 | Viagem | Destino, país, data e orçamento opcionais; estados Desejada → Planejada → Feita. Feita alimenta "países visitados" |
 | Desejo | Item da lista de desejos com `quem`, preço e link opcionais; estados Quero → Adquirido |
 | Mercado | Lista de compras: item Para comprar → No carrinho; "Concluir compra" apaga os do carrinho (com tombstones) |
