@@ -76,7 +76,7 @@ type EntryPath = 'create' | 'join';
               <details class="compact-manage">
                 <summary>Central</summary>
                 <div class="compact-panel">
-                  <p class="status">Código de convite <strong class="code">{{ session.code }}</strong></p>
+                  <p class="hint">Código de convite <strong class="code">{{ session.code }}</strong></p>
                   <p class="hint">Para a outra pessoa entrar, mande o código. Só quem tem o código vê esta central.</p>
                   <div class="invite-actions">
                     <button type="button" class="primary" (click)="copyCode(session.code)">Copiar código de convite</button>

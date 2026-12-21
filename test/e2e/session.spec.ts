@@ -33,6 +33,10 @@ test('Recarregar mantém a sessão', async ({ page }) => {
   const code = await createCentral(page, 'leonardo');
   await page.reload();
 
-  await expect(page.locator('section.couple p.status')).toContainText(`código ${code}`);
+  await expect(page.locator('section.couple p.status')).toContainText(
+    'Conectado à central como Leonardo',
+  );
+  await page.getByText('Central', { exact: true }).click();
+  await expect(page.locator('section.couple')).toContainText(code);
   await expect(page.locator('footer')).toContainText('sincronizado na nossa central');
 });
