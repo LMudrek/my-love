@@ -83,7 +83,8 @@ import { ConfirmDialogService } from './confirm-dialog.service';
         border-radius: 999px;
         font-family: 'EB Garamond', serif;
         font-style: italic;
-        font-size: 17px;
+        font-size: 19px;
+        font-weight: 700;
         cursor: pointer;
       }
       .cancel {
@@ -92,9 +93,9 @@ import { ConfirmDialogService } from './confirm-dialog.service';
         color: var(--navy);
       }
       .confirm {
-        border: 1.5px solid var(--gold-ink);
-        background: var(--gold-ink);
-        color: var(--warm-white);
+        border: 1.5px solid var(--gold);
+        background: var(--gold);
+        color: var(--navy);
       }
       button:focus-visible {
         outline: 2px solid var(--navy);

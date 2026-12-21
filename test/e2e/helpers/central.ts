@@ -66,7 +66,11 @@ export async function syncNow(page: Page): Promise<void> {
   const pushed = page
     .waitForResponse(isSync('PUT'), { timeout: 4_000 })
     .catch(() => null);
-  await page.getByRole('button', { name: 'Sincronizar agora' }).click();
+  const syncButton = page.getByRole('button', { name: 'Sincronizar agora' });
+  if (!(await syncButton.isVisible())) {
+    await page.getByText('Central', { exact: true }).click();
+  }
+  await syncButton.click();
   await pulled;
   await pushed;
   await expect(page.locator('footer')).toContainText('sincronizado na nossa central');

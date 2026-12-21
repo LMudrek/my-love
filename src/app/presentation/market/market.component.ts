@@ -31,10 +31,8 @@ import {
     <section aria-labelledby="market-heading">
       <app-module-header
         headingId="market-heading"
-        eyebrow="Vida a dois"
         title="Mercado"
         purpose="Uma lista só para saber o que falta comprar e o que já está no carrinho."
-        nextStep="adicione o primeiro item que está faltando."
       />
       @if (feedback()) {
         <p class="feedback" role="status">{{ feedback() }}</p>
@@ -109,7 +107,7 @@ import {
   `,
   styles: [
     `
-      .feedback { border-left: 3px solid var(--gold); background: var(--warm-white); color: var(--navy); padding: 12px 16px; margin: 0 0 16px; }
+      .feedback { border: 1px solid var(--beige); border-radius: 8px; background: var(--warm-white); color: var(--navy); padding: 12px 16px; margin: 0 0 16px; }
 
       h2 { font-size: 30px; margin: 8px 0 16px; }
       .form { display: grid; gap: 12px; background: var(--warm-white); border: 1px solid var(--beige); border-radius: 6px; padding: 16px; margin-bottom: 16px; }
@@ -118,13 +116,13 @@ import {
       input, select { display: block; width: 100%; margin-top: 4px; padding: 12px; font-family: inherit; font-size: 16px; border: 1px solid var(--beige); border-radius: 6px; background: var(--warm-white); color: var(--navy); }
       .form-actions, .complete { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
       .complete { margin-bottom: 16px; }
-      .primary { min-height: 44px; padding: 10px 20px; border-radius: 999px; border: 1.5px solid var(--gold-ink); background: var(--gold-ink); color: var(--warm-white); font-family: 'EB Garamond', serif; font-style: italic; font-size: 17px; cursor: pointer; }
-      .primary:hover:not(:disabled) { background: var(--gold-ink); color: var(--warm-white); }
+      .primary { min-height: 44px; padding: 10px 20px; border-radius: 999px; border: 1.5px solid var(--gold); background: var(--gold); color: var(--navy); font-family: 'EB Garamond', serif; font-style: italic; font-size: 19px; font-weight: 700; cursor: pointer; }
+      .primary:hover:not(:disabled) { background: var(--gold); color: var(--navy); }
       .primary:disabled { opacity: 0.5; cursor: default; }
       .hint, .empty { color: var(--blue-ink); font-style: italic; }
       .hint { font-size: 14px; margin: 0; }
       .cards { display: grid; gap: 12px; margin-top: 12px; }
-      .link { background: none; border: none; color: var(--gold-ink); text-decoration: underline; cursor: pointer; font: inherit; min-height: 44px; padding: 0 8px; }
+      .link { background: none; border: none; color: var(--navy); text-decoration: underline; cursor: pointer; font: inherit; min-height: 44px; padding: 0 8px; }
       @media (max-width: 520px) { .row { grid-template-columns: 1fr; } }
     `,
   ],

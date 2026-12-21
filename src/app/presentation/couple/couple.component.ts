@@ -18,10 +18,9 @@ type EntryPath = 'create' | 'join';
   imports: [FormsModule],
   template: `
     @if (facade.enabled) {
-      <section class="couple" aria-labelledby="couple-heading">
+      <section class="couple" [class.compact]="connected() && !justConnected() && !showGuide()" aria-label="Nossa central">
         @if (showGuide()) {
           <div class="guide" aria-labelledby="guide-heading">
-            <p class="eyebrow">Para começar</p>
             <h2 id="guide-heading">Um lugar só para vocês dois</h2>
             <p class="guide-intro">
               Guardem filmes, rolês, agenda, casamento, viagens e dinheiro da casa no mesmo
@@ -39,49 +38,64 @@ type EntryPath = 'create' | 'join';
           </div>
         }
 
-        <div class="central-head">
-          <div>
-            <p class="eyebrow">Nossa central</p>
-            <h2 id="couple-heading">{{ connected() ? 'Vocês estão conectados' : 'Conectem os dois aparelhos' }}</h2>
-          </div>
-          @if (connected()) {
-            <p class="sync-pill" role="status">{{ facade.statusText() }}</p>
-          }
-        </div>
-
         @if (facade.mode() === 'cloud' && facade.session(); as session) {
-          <p class="status">
-            Conectado à central como <strong>{{ session.person === 'julia' ? 'Júlia' : 'Leonardo' }}</strong>
-            · código <strong class="code">{{ session.code }}</strong> · {{ facade.statusText() }}
-          </p>
           @if (justConnected()) {
+            <h2 id="couple-heading">Central pronta</h2>
+            <p class="status">
+              Conectado à central como <strong>{{ session.person === 'julia' ? 'Júlia' : 'Leonardo' }}</strong>
+              · código <strong class="code">{{ session.code }}</strong> · {{ facade.statusText() }}
+            </p>
             <div class="next-step" role="status">
-              <h3>Central pronta</h3>
               <p>Mande o código para a outra pessoa entrar. Depois, escolham um filme ou criem o primeiro rolê para ver o voto dos dois funcionando.</p>
               <div class="row">
                 <button type="button" class="primary" (click)="firstStep.emit('titles')">Escolher um filme</button>
                 <button type="button" class="secondary" (click)="firstStep.emit('roles')">Criar um rolê</button>
               </div>
             </div>
-          } @else {
-            <p class="hint">Para a outra pessoa entrar, mande o código acima. Só quem tem o código vê esta central.</p>
-          }
-          <div class="invite-actions">
-            <button type="button" class="primary" (click)="copyCode(session.code)">Copiar código de convite</button>
-            <button type="button" class="secondary" (click)="shareCode(session.code)">Compartilhar convite</button>
-            <button type="button" class="link" (click)="syncNow()">Sincronizar agora</button>
-          </div>
-          @if (inviteFeedback()) { <p class="state" role="status">{{ inviteFeedback() }}</p> }
-          <details class="manage">
-            <summary>Gerenciar esta central</summary>
-            <p>Gerar outro código invalida o anterior. Sair deste aparelho não apaga os dados; eles só param de sincronizar aqui.</p>
-            <div class="row">
-              <button type="button" class="link" (click)="regenerateCode()" [disabled]="busy()">{{ busy() ? 'Gerando…' : 'Gerar novo código' }}</button>
-              <button type="button" class="link danger" (click)="leave()">Sair da central neste aparelho</button>
+            <div class="invite-actions">
+              <button type="button" class="primary" (click)="copyCode(session.code)">Copiar código de convite</button>
+              <button type="button" class="secondary" (click)="shareCode(session.code)">Compartilhar convite</button>
+              <button type="button" class="link" (click)="syncNow()">Sincronizar agora</button>
             </div>
-          </details>
-          @if (regenerated()) { <p class="state" role="status">{{ regenerated() }}</p> }
+            @if (inviteFeedback()) { <p class="state" role="status">{{ inviteFeedback() }}</p> }
+            <details class="manage">
+              <summary>Gerenciar esta central</summary>
+              <p>Gerar outro código invalida o anterior. Sair deste aparelho não apaga os dados; eles só param de sincronizar aqui.</p>
+              <div class="row">
+                <button type="button" class="link" (click)="regenerateCode()" [disabled]="busy()">{{ busy() ? 'Gerando…' : 'Gerar novo código' }}</button>
+                <button type="button" class="link danger" (click)="leave()">Sair da central neste aparelho</button>
+              </div>
+            </details>
+            @if (regenerated()) { <p class="state" role="status">{{ regenerated() }}</p> }
+          } @else {
+            <div class="compact-bar">
+              <p class="status" role="status">
+                Conectado à central como <strong>{{ session.person === 'julia' ? 'Júlia' : 'Leonardo' }}</strong>
+                · {{ facade.statusText() }}
+              </p>
+              <details class="compact-manage">
+                <summary>Central</summary>
+                <div class="compact-panel">
+                  <p class="status">Código de convite <strong class="code">{{ session.code }}</strong></p>
+                  <p class="hint">Para a outra pessoa entrar, mande o código. Só quem tem o código vê esta central.</p>
+                  <div class="invite-actions">
+                    <button type="button" class="primary" (click)="copyCode(session.code)">Copiar código de convite</button>
+                    <button type="button" class="secondary" (click)="shareCode(session.code)">Compartilhar convite</button>
+                    <button type="button" class="link" (click)="syncNow()">Sincronizar agora</button>
+                  </div>
+                  @if (inviteFeedback()) { <p class="state" role="status">{{ inviteFeedback() }}</p> }
+                  <p class="hint">Gerar outro código invalida o anterior. Sair deste aparelho não apaga os dados; eles só param de sincronizar aqui.</p>
+                  <div class="row">
+                    <button type="button" class="link" (click)="regenerateCode()" [disabled]="busy()">{{ busy() ? 'Gerando…' : 'Gerar novo código' }}</button>
+                    <button type="button" class="link danger" (click)="leave()">Sair da central neste aparelho</button>
+                  </div>
+                  @if (regenerated()) { <p class="state" role="status">{{ regenerated() }}</p> }
+                </div>
+              </details>
+            </div>
+          }
         } @else {
+          <h2 id="couple-heading">Conectem os dois aparelhos</h2>
           <p class="intro">Sem conta e sem senha. Uma pessoa cria a central e manda o código; a outra entra com ele. O que um marcar aparece para o outro em até 15 segundos.</p>
           @if (error()) { <p class="state error" role="alert">{{ error() }}</p> }
           @if (facade.sessionExpired()) {
@@ -140,44 +154,41 @@ type EntryPath = 'create' | 'join';
     }
   `,
   styles: [`
-    .couple{background:var(--warm-white);border:1px solid var(--beige);border-top:3px solid var(--gold);border-radius:var(--radius);padding:24px;margin-bottom:24px}
-    .guide{border-bottom:1px solid var(--beige);padding-bottom:24px;margin-bottom:24px}
-    .eyebrow{margin:0 0 4px;color:var(--gold-ink);font-size:14px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+    .couple{background:var(--warm-white);border:1px solid var(--beige);border-radius:var(--radius);padding:20px;margin-bottom:20px}.couple.compact{padding:8px 12px;margin-bottom:16px}.compact-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;position:relative}.status{margin:8px 0}.compact-manage{border:0;margin:0;padding:0}.compact-manage summary{display:grid;place-items:center;min-height:44px;padding:8px 16px;border:1.5px solid var(--gold);border-radius:999px}.compact-panel{position:absolute;right:0;top:calc(100% + 8px);z-index:5;width:min(420px,90vw);background:var(--warm-white);border:1px solid var(--beige);border-radius:var(--radius);padding:16px;box-shadow:0 8px 24px rgb(27 58 92/18%)}
+     .guide{border-bottom:1px solid var(--beige);padding-bottom:20px;margin-bottom:20px}
     h2{font-size:clamp(28px,6vw,36px);line-height:1.12;margin:0} h3{font-size:24px;margin:0 0 8px}
-    .guide-intro,.intro,.hint,.status,.field-help,.path-panel p,.manage p,.import-box p,.next-step p{color:var(--blue-ink)}
-    .guide-intro{font-size:20px}
-    .steps{display:grid;gap:16px;margin:24px 0;padding:0;list-style:none;counter-reset:guide-step}
+    .guide-intro,.intro,.hint,.status,.field-help,.path-panel p,.manage p,.import-box p{color:var(--blue-ink)}
+    .guide-intro{font-size:19px}
+    .steps{display:grid;gap:12px;margin:20px 0;padding:0;list-style:none;counter-reset:guide-step}
     .steps li{display:grid;grid-template-columns:40px 1fr;column-gap:12px;counter-increment:guide-step}
-    .steps li::before{content:counter(guide-step);display:grid;place-items:center;width:36px;height:36px;border:1.5px solid var(--gold-ink);border-radius:999px;color:var(--gold-ink);font-weight:700;grid-row:span 2}
-    .steps strong,.steps span{grid-column:2}.steps span{color:var(--blue-ink)}
-    .central-head{display:flex;justify-content:space-between;align-items:start;gap:16px}
-    .sync-pill{margin:4px 0 0;padding:6px 12px;border:1px solid var(--beige-strong);border-radius:999px;font-size:15px;font-weight:600}
-    .next-step{border-left:3px solid var(--gold);background:var(--cream);padding:16px;margin:20px 0}
-    fieldset{border:0;padding:0;margin:24px 0} legend{font-family:'Cormorant Garamond',Georgia,serif;font-size:24px;font-weight:600;color:var(--navy)}
+    .steps li::before{content:counter(guide-step);display:grid;place-items:center;width:36px;height:36px;border:1.5px solid var(--gold);border-radius:999px;color:var(--navy);font-weight:700;grid-row:span 2}
+    .steps strong,.steps span{grid-column:2}
+    .next-step{border:1px solid var(--beige);border-radius:8px;background:var(--cream);padding:16px;margin:20px 0}
+    fieldset{border:0;padding:0;margin:20px 0} legend{font-size:24px;font-weight:600;color:var(--navy)}
     .field-help{margin:4px 0 12px}
     .choice-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
     .choice{display:flex;align-items:center;gap:10px;min-height:56px;padding:12px 16px;border:1.5px solid var(--beige-strong);border-radius:var(--radius);cursor:pointer;font-size:20px}
-    .choice.selected{border-color:var(--gold-ink);background:var(--cream);box-shadow:inset 0 0 0 1px var(--gold-ink)}
-    .choice input{width:20px;height:20px;accent-color:var(--gold-ink)}
+    .choice.selected{border-color:var(--gold);background:var(--cream)}
+    .choice input{width:20px;height:20px;accent-color:var(--navy)}
     .dot{width:12px;height:12px;border-radius:999px}.dot.leo{background:var(--navy)}.dot.julia{background:var(--gold)}
     .path-tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:4px;border:1px solid var(--beige);border-radius:999px;background:var(--cream)}
     .path-tabs button{min-height:48px;border:0;border-radius:999px;background:transparent;cursor:pointer;font-weight:600;padding:10px 12px}
     .path-tabs button.active{background:var(--navy);color:var(--warm-white)}
     .path-panel{padding:20px 0 4px}
     label{display:block;font-weight:600;margin:12px 0}
-    input[type='text'],input[type='file']{display:block;width:100%;margin-top:6px;padding:12px;font-size:18px;border:1.5px solid var(--beige-strong);border-radius:var(--radius);background:var(--warm-white);color:var(--navy)}
+    input{display:block;width:100%;margin-top:6px;padding:12px;font-size:18px;border:1.5px solid var(--beige-strong);border-radius:var(--radius);background:var(--warm-white)}
     .primary,.secondary{min-height:48px;padding:10px 20px;border-radius:999px;font-weight:700;cursor:pointer}
-    .primary{border:1.5px solid var(--gold-ink);background:var(--gold-ink);color:var(--warm-white)}
+    .primary{border:1.5px solid var(--gold);background:var(--gold);color:var(--navy);font-size:19px}
     .secondary{border:1.5px solid var(--navy);background:transparent;color:var(--navy)}
-    .primary:disabled,.secondary:disabled{opacity:.55;cursor:default}
+    button:disabled{opacity:.55}
     .guide-actions,.invite-actions,.row{display:flex;gap:12px;flex-wrap:wrap}
-    .link{background:none;border:none;color:var(--gold-ink);text-decoration:underline;text-underline-offset:3px;cursor:pointer;font:inherit;font-weight:600;min-height:44px;padding:0 8px}
+    .link{background:none;border:none;color:var(--navy);text-decoration:underline;text-underline-offset:3px;cursor:pointer;font:inherit;font-weight:600;min-height:44px;padding:0 8px}
     .link.danger{color:var(--danger)}
     .state{padding:12px 16px;border:1px solid var(--beige-strong);border-radius:var(--radius);background:var(--cream)}
     .state.error{border-color:var(--danger);color:var(--danger)}
     details{border-top:1px solid var(--beige);margin-top:20px;padding-top:16px}
     summary{min-height:44px;cursor:pointer;font-weight:700}
-    @media(max-width:560px){.couple{padding:20px 16px}.path-tabs{border-radius:24px}.central-head{display:grid}.choice-grid,.path-tabs{grid-template-columns:1fr}.sync-pill{justify-self:start}.guide-actions .primary,.invite-actions .primary,.invite-actions .secondary,.path-panel .primary{width:100%}}
+    @media(max-width:560px){.couple{padding:20px 16px}.couple.compact{padding:8px 12px}.compact-bar .status{font-size:16px}.path-tabs{border-radius:24px}.choice-grid,.path-tabs{grid-template-columns:1fr}.guide-actions .primary,.invite-actions .primary,.invite-actions .secondary,.path-panel .primary{width:100%}}
   `],
 })
 export class CoupleComponent {
@@ -200,7 +211,7 @@ export class CoupleComponent {
 
   protected startGuide(): void {
     this.guide.closeReview();
-    document.querySelector('.couple .central-head')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    document.querySelector('#couple-heading')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   protected skipGuide(): void { this.guide.skip(); }
   protected async create(): Promise<void> {

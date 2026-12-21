@@ -34,8 +34,15 @@ test('Criar central mostra convite e primeiro passo; sessão existente não é i
   await expect(page.getByText(`Código ${code} copiado.`)).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(code);
 
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
-  await expect(page.locator('section.couple p.status')).toContainText(`código ${code}`);
+  await expect(page.locator('section.couple p.status').first()).toContainText(
+    'Conectado à central como Leonardo',
+  );
+  const compactBox = await page.locator('section.couple').boundingBox();
+  expect(compactBox?.height ?? 999).toBeLessThanOrEqual(96);
+  await page.getByText('Central', { exact: true }).click();
+  await expect(page.locator('section.couple')).toContainText(code);
   await expect(page.getByRole('heading', { name: 'Um lugar só para vocês dois' })).toBeHidden();
   await expect(page.getByRole('heading', { name: 'Central pronta' })).toBeHidden();
 });

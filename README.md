@@ -47,11 +47,12 @@ operação em `OBSERVABILITY.md`, release em `RELEASING.md` e experiência/conte
   entrar com código em caminhos separados, convite copiável/compartilhável
   e navegação agrupada em Juntos, Vida a dois e Dinheiro.
 - **Design**: mood board do `to-my-love` — creme `#F6F1E4`,
-  azul-marinho `#1B3A5C` (Leo), dourado decorativo `#A9852F` (Júlia) e
-  dourado de texto/controle `#7C6118` para WCAG AA, Cormorant Garamond
-  nos títulos e EB Garamond no corpo. Cada módulo explica o propósito,
-  mostra o próximo passo e usa vazio acionável; salvar/apagar confirma
-  em linguagem do casal.
+  azul-marinho `#1B3A5C` (Leo) e dourado original `#A9852F` (Júlia),
+  como preenchimento/borda/marca, com texto marinho grande e negrito
+  sobre ele para WCAG AA. Cormorant Garamond nos títulos e EB Garamond
+  no corpo. Cada módulo explica o propósito e usa vazio acionável;
+  salvar/apagar confirma em linguagem do casal. Conectado, a central
+  vira faixa compacta de status.
 
 ## Rodar localmente
 

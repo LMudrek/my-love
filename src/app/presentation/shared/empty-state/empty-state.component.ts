@@ -35,24 +35,26 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
         color: var(--navy);
         font-family: 'Cormorant Garamond', Georgia, serif;
         font-size: 24px;
-        font-weight: 600;
+        font-size: 19px;
+        font-weight: 700;
         line-height: 1.2;
       }
       .action {
         min-height: 44px;
         margin-top: 14px;
         padding: 10px 18px;
-        border: 1.5px solid var(--gold-ink);
+        border: 1.5px solid var(--gold);
         border-radius: 999px;
-        background: var(--gold-ink);
-        color: var(--warm-white);
+        background: var(--gold);
+        color: var(--navy);
         font: inherit;
-        font-weight: 600;
+        font-size: 19px;
+        font-weight: 700;
         cursor: pointer;
       }
       .action:hover {
-        background: var(--gold-ink);
-        color: var(--warm-white);
+        background: var(--gold);
+        color: var(--navy);
       }
     `,
   ],

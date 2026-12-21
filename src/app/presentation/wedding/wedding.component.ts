@@ -30,10 +30,8 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
     <section aria-labelledby="wedding-heading">
       <app-module-header
         headingId="wedding-heading"
-        eyebrow="Vida a dois"
         title="Casamento"
         purpose="Acompanhem a contagem, os compromissos e os fornecedores do grande dia."
-        nextStep="confira os prazos ou adicione o próximo fornecedor."
       />
       @if (feedback()) {
         <p class="feedback" role="status">{{ feedback() }}</p>
@@ -168,7 +166,7 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
   `,
   styles: [
     `
-      .feedback { border-left: 3px solid var(--gold); background: var(--warm-white); color: var(--navy); padding: 12px 16px; margin: 0 0 16px; }
+      .feedback { border: 1px solid var(--beige); border-radius: 8px; background: var(--warm-white); color: var(--navy); padding: 12px 16px; margin: 0 0 16px; }
 
       h2 {
         font-size: 30px;
@@ -206,7 +204,7 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
         font-size: 20px;
         text-transform: uppercase;
         letter-spacing: 0.12em;
-        color: var(--gold-ink);
+        color: var(--navy);
         border-bottom: 1px solid var(--beige);
         padding-bottom: 6px;
         margin-top: 28px;
@@ -291,17 +289,18 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
         min-height: 44px;
         padding: 10px 20px;
         border-radius: 999px;
-        border: 1.5px solid var(--gold-ink);
-        background: var(--gold-ink);
-        color: var(--warm-white);
+        border: 1.5px solid var(--gold);
+        background: var(--gold);
+        color: var(--navy);
         font-family: 'EB Garamond', serif;
         font-style: italic;
-        font-size: 17px;
+        font-size: 19px;
+        font-weight: 700;
         cursor: pointer;
       }
       .primary:hover:not(:disabled) {
-        background: var(--gold-ink);
-        color: var(--warm-white);
+        background: var(--gold);
+        color: var(--navy);
       }
       .primary:disabled {
         opacity: 0.5;
@@ -324,7 +323,7 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
       .link {
         background: none;
         border: none;
-        color: var(--gold-ink);
+        color: var(--navy);
         text-decoration: underline;
         cursor: pointer;
         font: inherit;
