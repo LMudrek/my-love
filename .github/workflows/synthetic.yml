@@ -18,13 +18,18 @@
 # commit sem desenho seguro pode piorar o incidente. O log da falha traz
 # o passo a passo do rollback manual (dashboard do Pages ou PR de revert).
 #
-# Só leitura da home: não cria central nem dispara sync, para não
-# consumir o budget de rate limit do Worker.
+# Pós-deploy é só leitura da home. O agendado (6 h) também exercita a
+# API numa central descartável própria — nunca a central do casal.
 name: Sintético — produção
 
 on:
   push:
     branches: [main]
+  # Monitoramento contínuo (fase Observability): a cada 6 h, site + API.
+  # Pós-deploy (push) roda só o site, para não criar central descartável
+  # a cada merge; o agendado cobre a API (4 creates/dia, desprezível).
+  schedule:
+    - cron: '17 */6 * * *'
   workflow_dispatch:
 
 permissions:
@@ -56,6 +61,10 @@ jobs:
 
       - name: Checar a home em produção (layout + CSP)
         run: npm run test:synthetic
+
+      - name: Checar a API em produção (central descartável)
+        if: github.event_name != 'push'
+        run: node test/synthetic/check-api.mjs
 
       - name: Subir screenshot da home
         if: always()

@@ -75,7 +75,9 @@ test('Rodapé não mente sobre o sync', async ({ browser }) => {
   // pullThenPush sozinho, e instalar a rota depois corria com esse
   // sync real (que terminava "sincronizado" por cima do clique).
   await pageB.route(
-    '**/central-do-casal-api.leoonardomudrek.workers.dev/api/sync',
+    // `*` no fim: a URL do sync carrega ?cid=<uuid> (correlation
+    // id da fase Observability); sem ele a rota não intercepta.
+    '**/central-do-casal-api.leoonardomudrek.workers.dev/api/sync*',
     (route) =>
       route.fulfill({
         status: 500,

@@ -3,6 +3,7 @@ import { environment } from '../../../environments/environment';
 import { HttpError, attemptJoin, normalizeInviteCode, SyncState } from '../cloud/sync-logic';
 import { SyncEngine } from '../cloud/sync-engine';
 import { PersonId } from '../models';
+import { TelemetryService } from '../observability/telemetry.service';
 import { StoreService } from './store.service';
 
 const COUPLE_KEY = 'central-do-casal-couple-v1';
@@ -43,6 +44,7 @@ function loadSession(): CoupleSession | null {
 @Injectable({ providedIn: 'root' })
 export class SyncService {
   private readonly store = inject(StoreService);
+  private readonly telemetry = inject(TelemetryService);
 
   readonly enabled = environment.workerUrl.trim().length > 0;
   readonly mode = signal<SyncMode>('local');
@@ -222,20 +224,45 @@ export class SyncService {
     const session = this.session();
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 8000);
+    // Correlation id por chamada (REQ-OBS-02): liga este erro local ao
+    // log estruturado do Worker. Vai na query (?cid=), não em header
+    // customizado: header novo quebraria o preflight contra Worker
+    // ainda não atualizado (janela de deploy Pages × Worker) e a
+    // sessão ativa do casal não pode quebrar. O Worker aceita header
+    // ou query e devolve em X-Correlation-Id.
+    const correlationId = crypto.randomUUID();
     try {
-      const res = await fetch(`${environment.workerUrl.replace(/\/$/, '')}${path}`, {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-          ...(session ? { Authorization: `Bearer ${session.memberToken}` } : {}),
+      const res = await fetch(
+        `${environment.workerUrl.replace(/\/$/, '')}${path}?cid=${correlationId}`,
+        {
+          method,
+          headers: {
+            'Content-Type': 'application/json',
+            ...(session ? { Authorization: `Bearer ${session.memberToken}` } : {}),
+          },
+          body: body === undefined ? undefined : JSON.stringify(body),
+          signal: controller.signal,
         },
-        body: body === undefined ? undefined : JSON.stringify(body),
-        signal: controller.signal,
-      });
-      // H3: o erro carrega o status — sem ele, qualquer falha virava
-      // "não encontrei essa central" no componente.
-      if (!res.ok) throw new HttpError(res.status);
+      );
+      if (!res.ok) {
+        this.telemetry.record('sync_failed', `${method} ${path} HTTP ${res.status}`, correlationId);
+        // H3: o erro carrega o status — sem ele, qualquer falha virava
+        // "não encontrei essa central" no componente.
+        throw new HttpError(res.status);
+      }
+      // Sucesso com sessão: aproveita para enviar telemetria pendente
+      // (lote limitado, sem bloquear o sync).
+      if (session) void this.telemetry.flush(session.memberToken);
       return res;
+    } catch (err) {
+      if (!(err instanceof HttpError)) {
+        this.telemetry.record(
+          'sync_failed',
+          err instanceof Error ? err.message : 'falha de rede no sync',
+          correlationId,
+        );
+      }
+      throw err;
     } finally {
       clearTimeout(timeout);
     }

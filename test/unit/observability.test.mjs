@@ -1,0 +1,211 @@
+// Observability (REQ-OBS-01..08): log sem segredo, correlation id,
+// métrica, telemetria sanitizada, alerta do sintético em falha
+// simulada e cálculo de SLI. Módulos TS puros importados direto
+// (type stripping do Node 24) — sem compilar o Worker inteiro.
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildLogEvent,
+  buildMetricDataPoint,
+  classifyOutcome,
+  correlationIdFrom,
+  newRequestContext,
+  routeLabel,
+  sanitizeClientEvent,
+} from '../../worker/src/observability.ts';
+import {
+  appendToBuffer,
+  makeClientEvent,
+  parseBuffer,
+  sanitizeClientMessage,
+} from '../../src/app/core/observability/telemetry-logic.ts';
+import { formatApiFailure, runApiCheck } from '../synthetic/check-api.mjs';
+import { computeSli, formatReport } from '../../scripts/observability/sli-report.mjs';
+
+const UUID = '123e4567-e89b-12d3-a456-426614174000';
+
+describe('log estruturado do Worker', () => {
+  it('só tem chaves da allowlist — nunca token/código/conteúdo/IP', () => {
+    const ctx = newRequestContext(UUID, 'sync', 'PUT', 1000);
+    ctx.counts = { titles: 2, roles: 1, deleted: 0, payloadBytes: 500 };
+    ctx.stagesMs = { auth: 3, d1_read: 10, merge: 1, d1_write: 20 };
+    const event = buildLogEvent(ctx, 200, 1100);
+    assert.deepEqual(Object.keys(event).sort(), [
+      'correlationId',
+      'counts',
+      'durationMs',
+      'event',
+      'level',
+      'method',
+      'outcome',
+      'route',
+      'stagesMs',
+      'status',
+      'ts',
+    ]);
+    const serialized = JSON.stringify(event);
+    for (const forbidden of ['token', 'code', 'memberToken', 'title', 'ip', 'person']) {
+      assert.ok(!serialized.toLowerCase().includes(`"${forbidden}"`), `vazou ${forbidden}`);
+    }
+    assert.equal(event.outcome, 'push');
+    assert.equal(event.level, 'info');
+    assert.equal(event.durationMs, 100);
+  });
+
+  it('nível por status: 5xx error, 4xx warn', () => {
+    const ctx = newRequestContext(UUID, 'sync', 'GET', 0);
+    assert.equal(buildLogEvent(ctx, 500, 10).level, 'error');
+    assert.equal(buildLogEvent(ctx, 429, 10).level, 'warn');
+    assert.equal(buildLogEvent(ctx, 429, 10).outcome, 'rate_limited');
+  });
+
+  it('rota é allowlist — path cru vira other', () => {
+    assert.equal(routeLabel('/api/sync'), 'sync');
+    assert.equal(routeLabel('/api/segredo-do-casal'), 'other');
+  });
+
+  it('outcome de negócio por rota/status', () => {
+    assert.equal(classifyOutcome('couple_join', 'POST', 404), 'join_refused');
+    assert.equal(classifyOutcome('couple_join', 'POST', 200), 'joined');
+    assert.equal(classifyOutcome('couple_create', 'POST', 201), 'created');
+    assert.equal(classifyOutcome('sync', 'GET', 401), 'unauthorized');
+    assert.equal(classifyOutcome('sync', 'PUT', 413), 'too_large');
+    assert.equal(classifyOutcome('health', 'GET', 503), 'health_degraded');
+  });
+});
+
+describe('correlation id', () => {
+  it('UUID do cliente é propagado', () => {
+    assert.equal(correlationIdFrom(UUID, () => 'novo'), UUID);
+  });
+  it('valor inválido é descartado (sem log injection)', () => {
+    assert.equal(correlationIdFrom('x"\n{"level":"error"}', () => 'gerado'), 'gerado');
+    assert.equal(correlationIdFrom(null, () => 'gerado'), 'gerado');
+  });
+});
+
+describe('métrica (Analytics Engine)', () => {
+  it('data point no schema posicional documentado', () => {
+    const ctx = newRequestContext(UUID, 'sync', 'PUT', 1000);
+    ctx.counts = { titles: 2, roles: 1, deleted: 3, payloadBytes: 500 };
+    const point = buildMetricDataPoint(ctx, 200, 1250);
+    assert.deepEqual(point.blobs, ['sync', 'PUT', '2xx', 'push']);
+    assert.deepEqual(point.doubles, [250, 500, 2, 1, 3, 200]);
+    assert.deepEqual(point.indexes, ['sync']);
+  });
+});
+
+describe('telemetria do cliente', () => {
+  it('Worker sanitiza evento: tipo allowlist, mensagem truncada 1 linha', () => {
+    const event = sanitizeClientEvent({
+      type: 'sync_failed',
+      message: `falhou\n${'x'.repeat(300)}`,
+      correlationId: UUID,
+      at: 123,
+      token: 'nao-deve-ir',
+    });
+    assert.equal(event.type, 'sync_failed');
+    assert.ok(!event.message.includes('\n'));
+    assert.ok(event.message.length <= 200);
+    assert.equal(event.correlationId, UUID);
+    assert.ok(!('token' in event));
+    assert.equal(sanitizeClientEvent({ type: 'inventado', message: 'x' }), null);
+  });
+
+  it('front redige Bearer e sequência longa da mensagem', () => {
+    const msg = sanitizeClientMessage('erro Bearer abcdefghijklmnopqrstuvwxyz0123456789 fim');
+    assert.ok(!msg.includes('abcdefghijklmnopqrstuvwxyz'));
+    assert.ok(msg.includes('[redigido]'));
+  });
+
+  it('buffer limitado a 50 e parse defensivo', () => {
+    let buffer = [];
+    for (let i = 0; i < 60; i++) {
+      buffer = appendToBuffer(buffer, makeClientEvent('client_error', `e${i}`, i));
+    }
+    assert.equal(buffer.length, 50);
+    assert.equal(buffer[0].message, 'e10');
+    assert.deepEqual(parseBuffer('lixo'), []);
+    assert.deepEqual(parseBuffer(null), []);
+  });
+});
+
+describe('sintético de API (alerta em falha simulada)', () => {
+  function fakeResponse(status, json, correlationId) {
+    return {
+      status,
+      headers: { get: (name) => (name === 'x-correlation-id' ? correlationId : null) },
+      json: async () => json,
+    };
+  }
+
+  it('fluxo feliz não gera problema', async () => {
+    const fetchFn = async (url, opts) => {
+      const corr = opts.headers['X-Correlation-Id'];
+      if (url.endsWith('/api/health')) return fakeResponse(200, { ok: true, d1: 'ok' }, corr);
+      if (url.endsWith('/api/couple')) return fakeResponse(201, { code: 'ABCD2345', memberToken: 't1' }, corr);
+      if (url.endsWith('/api/couple/join')) return fakeResponse(200, { memberToken: 't2' }, corr);
+      if (opts.method === 'PUT') return fakeResponse(200, { titles: [] }, corr);
+      return fakeResponse(200, { titles: [{ id: JSON.parse(opts.body ?? '{}').id ?? undefined }] }, corr);
+    };
+    // O pull precisa devolver o id do push: captura via closure simples.
+    let pushedId = null;
+    const fetchFn2 = async (url, opts) => {
+      if (opts.method === 'PUT') pushedId = JSON.parse(opts.body).titles[0].id;
+      const res = await fetchFn(url, opts);
+      if (url.endsWith('/api/sync') && opts.method === 'GET') {
+        return fakeResponse(200, { titles: [{ id: pushedId }] }, opts.headers['X-Correlation-Id']);
+      }
+      return res;
+    };
+    const problems = await runApiCheck({ baseUrl: 'http://worker.test', fetchFn: fetchFn2 });
+    assert.deepEqual(problems, []);
+  });
+
+  it('health degradado gera problema e alerta com runbook', async () => {
+    const fetchFn = async (url, opts) =>
+      fakeResponse(503, { ok: false, d1: 'error' }, opts.headers['X-Correlation-Id']);
+    const problems = await runApiCheck({ baseUrl: 'http://worker.test', fetchFn });
+    assert.equal(problems.length, 1);
+    assert.ok(problems[0].includes('health degradado'));
+    const alert = formatApiFailure(problems);
+    assert.ok(alert.includes('::error::'));
+    assert.ok(alert.includes('Runbook'));
+  });
+
+  it('correlation id não ecoado é problema', async () => {
+    const fetchFn = async () => fakeResponse(200, { ok: true, d1: 'ok' }, 'outro-id');
+    const problems = await runApiCheck({ baseUrl: 'http://worker.test', fetchFn });
+    assert.ok(problems.some((p) => p.includes('correlation id')));
+  });
+});
+
+describe('SLI semanal', () => {
+  const now = Date.parse('2026-12-21T12:00:00Z');
+  const run = (daysAgo, conclusion) => ({
+    status: 'completed',
+    conclusion,
+    created_at: new Date(now - daysAgo * 24 * 3600 * 1000).toISOString(),
+  });
+
+  it('100% dentro do budget', () => {
+    const result = computeSli([run(1, 'success'), run(2, 'success')], now);
+    assert.equal(result.sli, 1);
+    assert.equal(result.withinBudget, true);
+    assert.ok(formatReport(result).includes('100.00%'));
+  });
+
+  it('falha estoura o SLO de 99% em janela pequena', () => {
+    const runs = Array.from({ length: 27 }, () => run(1, 'success'));
+    runs.push(run(1, 'failure'));
+    const result = computeSli(runs, now);
+    assert.equal(result.withinBudget, false);
+    assert.ok(formatReport(result).includes('FORA do error budget'));
+  });
+
+  it('sem runs na janela não é sucesso', () => {
+    const result = computeSli([run(30, 'success')], now);
+    assert.equal(result.sli, null);
+    assert.equal(result.withinBudget, false);
+  });
+});

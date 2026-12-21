@@ -26,8 +26,16 @@ interface D1Database {
   prepare(sql: string): D1Prepared;
   batch(statements: D1Prepared[]): Promise<unknown[]>;
 }
+interface AnalyticsEngineDataset {
+  writeDataPoint(point: { blobs: string[]; doubles: number[]; indexes: string[] }): void;
+}
 interface Env {
   DB: D1Database;
+  /** Analytics Engine (métricas) — opcional: sem binding, sem métrica,
+   * nunca quebra a request. */
+  METRICS?: AnalyticsEngineDataset;
+  /** Version metadata da Cloudflare (id da versão publicada). */
+  CF_VERSION_METADATA?: { id: string; tag?: string; timestamp?: string };
 }
 
 import {
@@ -53,6 +61,16 @@ import {
   isValidInviteCode,
   normalizeInviteCode,
 } from './invite-code';
+import {
+  buildLogEvent,
+  buildMetricDataPoint,
+  correlationIdFrom,
+  measure,
+  newRequestContext,
+  routeLabel,
+  sanitizeClientEvent,
+  type RequestContext,
+} from './observability';
 
 const MAX_JOIN_FAILURES = 10;
 const JOIN_WINDOW_MS = 10 * 60 * 1000;
@@ -442,94 +460,209 @@ async function handleRegenerateCode(db: D1Database, coupleId: string): Promise<R
   return json({ code });
 }
 
+/** Telemetria do cliente: no máximo 20 eventos por lote, 16 KB. */
+const MAX_TELEMETRY_EVENTS = 20;
+const MAX_TELEMETRY_BYTES = 16 * 1024;
+const TELEMETRY_LIMIT_PER_HOUR = 120;
+
+async function handleTelemetry(
+  db: D1Database,
+  req: Request,
+  ctx: RequestContext,
+): Promise<Response> {
+  const ip = req.headers.get('CF-Connecting-IP') ?? 'unknown';
+  if (!(await checkRateLimit(db, `telemetry|${ip}`, TELEMETRY_LIMIT_PER_HOUR, 60 * 60 * 1000))) {
+    return json({ error: 'muitas tentativas, tente mais tarde' }, 429);
+  }
+  const raw = await req.text();
+  if (new TextEncoder().encode(raw).length > MAX_TELEMETRY_BYTES) {
+    return json({ error: 'estado muito grande' }, 413);
+  }
+  let body: { events?: unknown } | null = null;
+  try {
+    body = JSON.parse(raw) as { events?: unknown };
+  } catch {
+    body = null;
+  }
+  if (!body || !Array.isArray(body.events) || body.events.length > MAX_TELEMETRY_EVENTS) {
+    return json({ error: 'estado inválido' }, 400);
+  }
+  let accepted = 0;
+  for (const entry of body.events) {
+    const event = sanitizeClientEvent(entry);
+    if (!event) continue;
+    accepted += 1;
+    // Log estruturado do evento do cliente (allowlist em
+    // observability.ts; mensagem já truncada e sem dado do usuário).
+    console.warn(
+      JSON.stringify({
+        level: 'warn',
+        ts: new Date().toISOString(),
+        event: 'client_event',
+        type: event.type,
+        message: event.message,
+        correlationId: event.correlationId ?? ctx.correlationId,
+        clientAt: event.at,
+      }),
+    );
+  }
+  ctx.clientEvents = accepted;
+  return json({ ok: true, accepted });
+}
+
+async function handleHealth(env: Env, ctx: RequestContext): Promise<Response> {
+  const version = env.CF_VERSION_METADATA?.id ?? 'dev';
+  try {
+    await measure(ctx, 'd1', Date.now, async () => {
+      await env.DB.prepare('SELECT 1 AS ok').first();
+    });
+    return json({ ok: true, d1: 'ok', version });
+  } catch {
+    return json({ ok: false, d1: 'error', version }, 503);
+  }
+}
+
+async function route(req: Request, env: Env, ctx: RequestContext): Promise<Response> {
+  const url = new URL(req.url);
+  if (req.method === 'OPTIONS') {
+    return withCors(new Response(null, { status: 204 }), req);
+  }
+  if (url.pathname === '/api/health' && req.method === 'GET') {
+    return withCors(await handleHealth(env, ctx), req);
+  }
+  if (url.pathname === '/api/couple' && req.method === 'POST') {
+    return withCors(await handleCoupleCreate(env.DB, req), req);
+  }
+  if (url.pathname === '/api/couple/join' && req.method === 'POST') {
+    return withCors(await handleCoupleJoin(env.DB, req), req);
+  }
+  // A partir daqui, tudo exige token válido — antes de tocar o D1.
+  const coupleId = await measure(ctx, 'auth', Date.now, () => authCouple(env.DB, req));
+  if (!coupleId) return withCors(json({ error: 'não autorizado' }, 401), req);
+
+  if (url.pathname === '/api/couple/regenerate-code' && req.method === 'POST') {
+    return withCors(await handleRegenerateCode(env.DB, coupleId), req);
+  }
+  if (url.pathname === '/api/telemetry' && req.method === 'POST') {
+    return withCors(await handleTelemetry(env.DB, req, ctx), req);
+  }
+  if (url.pathname === '/api/sync' && req.method === 'GET') {
+    const state = await measure(ctx, 'd1_read', Date.now, () => readState(env.DB, coupleId));
+    ctx.counts = {
+      titles: state.titles.length,
+      roles: state.roles.length,
+      deleted: state.deleted.length,
+      payloadBytes: 0,
+    };
+    return withCors(json(state), req);
+  }
+  if (url.pathname === '/api/sync' && req.method === 'PUT') {
+    // T24 (REQ-SEC-06): 413 se o corpo passa de 256 KB — checa o
+    // Content-Length quando presente E o tamanho do corpo lido
+    // (o header pode mentir).
+    const contentLength = Number(req.headers.get('Content-Length') ?? '0');
+    const raw = await req.text();
+    const payloadBytes = new TextEncoder().encode(raw).length;
+    if (
+      (contentLength > 0 && contentLength > MAX_SYNC_BODY_BYTES) ||
+      payloadBytes > MAX_SYNC_BODY_BYTES
+    ) {
+      return withCors(json({ error: 'estado muito grande' }, 413), req);
+    }
+    let incoming: SyncState | null = null;
+    try {
+      incoming = JSON.parse(raw) as SyncState;
+    } catch {
+      incoming = null;
+    }
+    if (
+      !incoming ||
+      !Array.isArray(incoming.titles) ||
+      !Array.isArray(incoming.roles) ||
+      !Array.isArray(incoming.deleted)
+    ) {
+      return withCors(json({ error: 'estado inválido' }, 400), req);
+    }
+    ctx.counts = {
+      titles: incoming.titles.length,
+      roles: incoming.roles.length,
+      deleted: incoming.deleted.length,
+      payloadBytes,
+    };
+    // T24: 413 acima de 200 títulos, 200 rolês ou 200 tombstones.
+    if (
+      incoming.titles.length > MAX_TITLES ||
+      incoming.roles.length > MAX_ROLES ||
+      incoming.deleted.length > MAX_DELETED
+    ) {
+      return withCors(json({ error: 'estado muito grande' }, 413), req);
+    }
+    // T24: allowlist de campos — o resto é descartado antes do merge.
+    const titles = incoming.titles.map((t) => sanitizeTitle(t));
+    const roles = incoming.roles.map((r) => sanitizeRole(r));
+    const deleted = incoming.deleted.map((d) => sanitizeDeleted(d));
+    const isValidDeleted = (
+      d: Record<string, unknown> | null,
+    ): d is SyncState['deleted'][number] =>
+      d !== null && (d.kind === 'title' || d.kind === 'role');
+    if (
+      titles.some((t) => t === null) ||
+      roles.some((r) => r === null) ||
+      !deleted.every(isValidDeleted)
+    ) {
+      return withCors(json({ error: 'estado inválido' }, 400), req);
+    }
+    const clean: SyncState = {
+      titles: titles as SyncItem[],
+      roles: roles as SyncItem[],
+      deleted: deleted as SyncState['deleted'],
+    };
+    const remote = await measure(ctx, 'd1_read', Date.now, () => readState(env.DB, coupleId));
+    const mergeStart = Date.now();
+    const merged = mergeStates(clean, remote);
+    ctx.stagesMs['merge'] = Math.round((Date.now() - mergeStart) * 10) / 10;
+    await measure(ctx, 'd1_write', Date.now, () => writeState(env.DB, coupleId, merged));
+    return withCors(json(merged), req);
+  }
+  return withCors(json({ error: 'não encontrado' }, 404), req);
+}
+
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
-    if (req.method === 'OPTIONS') {
-      return withCors(new Response(null, { status: 204 }), req);
+    const ctx = newRequestContext(
+      correlationIdFrom(req.headers.get('X-Correlation-Id') ?? url.searchParams.get('cid'), () =>
+        crypto.randomUUID(),
+      ),
+      routeLabel(url.pathname),
+      req.method,
+      Date.now(),
+    );
+    let res: Response;
+    try {
+      res = await route(req, env, ctx);
+    } catch {
+      res = withCors(json({ error: 'erro interno' }, 500), req);
+    }
+    const finishedAt = Date.now();
+    // Log estruturado (Workers Logs) + métrica (Analytics Engine).
+    // Observability nunca quebra a request: falha aqui é engolida.
+    try {
+      const event = buildLogEvent(ctx, res.status, finishedAt);
+      const line = JSON.stringify(event);
+      if (event.level === 'error') console.error(line);
+      else if (event.level === 'warn') console.warn(line);
+      else console.log(line);
+    } catch {
+      // sem log, sem drama
     }
     try {
-      if (url.pathname === '/api/health' && req.method === 'GET') {
-        return withCors(json({ ok: true }), req);
-      }
-      if (url.pathname === '/api/couple' && req.method === 'POST') {
-        return withCors(await handleCoupleCreate(env.DB, req), req);
-      }
-      if (url.pathname === '/api/couple/join' && req.method === 'POST') {
-        return withCors(await handleCoupleJoin(env.DB, req), req);
-      }
-      // A partir daqui, tudo exige token válido — antes de tocar o D1.
-      const coupleId = await authCouple(env.DB, req);
-      if (!coupleId) return withCors(json({ error: 'não autorizado' }, 401), req);
-
-      if (url.pathname === '/api/couple/regenerate-code' && req.method === 'POST') {
-        return withCors(await handleRegenerateCode(env.DB, coupleId), req);
-      }
-      if (url.pathname === '/api/sync' && req.method === 'GET') {
-        return withCors(json(await readState(env.DB, coupleId)), req);
-      }
-      if (url.pathname === '/api/sync' && req.method === 'PUT') {
-        // T24 (REQ-SEC-06): 413 se o corpo passa de 256 KB — checa o
-        // Content-Length quando presente E o tamanho do corpo lido
-        // (o header pode mentir).
-        const contentLength = Number(req.headers.get('Content-Length') ?? '0');
-        const raw = await req.text();
-        if (
-          (contentLength > 0 && contentLength > MAX_SYNC_BODY_BYTES) ||
-          new TextEncoder().encode(raw).length > MAX_SYNC_BODY_BYTES
-        ) {
-          return withCors(json({ error: 'estado muito grande' }, 413), req);
-        }
-        let incoming: SyncState | null = null;
-        try {
-          incoming = JSON.parse(raw) as SyncState;
-        } catch {
-          incoming = null;
-        }
-        if (
-          !incoming ||
-          !Array.isArray(incoming.titles) ||
-          !Array.isArray(incoming.roles) ||
-          !Array.isArray(incoming.deleted)
-        ) {
-          return withCors(json({ error: 'estado inválido' }, 400), req);
-        }
-        // T24: 413 acima de 200 títulos, 200 rolês ou 200 tombstones.
-        if (
-          incoming.titles.length > MAX_TITLES ||
-          incoming.roles.length > MAX_ROLES ||
-          incoming.deleted.length > MAX_DELETED
-        ) {
-          return withCors(json({ error: 'estado muito grande' }, 413), req);
-        }
-        // T24: allowlist de campos — o resto é descartado antes do merge.
-        const titles = incoming.titles.map((t) => sanitizeTitle(t));
-        const roles = incoming.roles.map((r) => sanitizeRole(r));
-        const deleted = incoming.deleted.map((d) => sanitizeDeleted(d));
-        const isValidDeleted = (
-          d: Record<string, unknown> | null,
-        ): d is SyncState['deleted'][number] =>
-          d !== null && (d.kind === 'title' || d.kind === 'role');
-        if (
-          titles.some((t) => t === null) ||
-          roles.some((r) => r === null) ||
-          !deleted.every(isValidDeleted)
-        ) {
-          return withCors(json({ error: 'estado inválido' }, 400), req);
-        }
-        const clean: SyncState = {
-          titles: titles as SyncItem[],
-          roles: roles as SyncItem[],
-          deleted: deleted as SyncState['deleted'],
-        };
-        const remote = await readState(env.DB, coupleId);
-        const merged = mergeStates(clean, remote);
-        await writeState(env.DB, coupleId, merged);
-        return withCors(json(merged), req);
-      }
-      return withCors(json({ error: 'não encontrado' }, 404), req);
+      env.METRICS?.writeDataPoint(buildMetricDataPoint(ctx, res.status, finishedAt));
     } catch {
-      return withCors(json({ error: 'erro interno' }, 500), req);
+      // sem métrica, sem drama
     }
+    const headers = new Headers(res.headers);
+    headers.set('X-Correlation-Id', ctx.correlationId);
+    return new Response(res.body, { status: res.status, headers });
   },
 };

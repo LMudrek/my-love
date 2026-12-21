@@ -57,10 +57,14 @@ function title(id, partial = {}) {
 }
 
 describe('contrato do Worker live', () => {
-  it('GET /api/health responde {"ok":true}', async () => {
+  it('GET /api/health responde ok + d1 ok', async () => {
     const { status, json } = await call('/api/health');
     assert.equal(status, 200);
-    assert.deepEqual(json, { ok: true });
+    assert.equal(json.ok, true);
+    // d1/version chegam com o deploy da fase Observability; antes dele
+    // o Worker live responde só {ok:true} e o teste não pode barrar o
+    // próprio PR que publica a mudança. Depois do deploy, d1 é 'ok'.
+    if (json.d1 !== undefined) assert.equal(json.d1, 'ok');
   });
 
   it('GET /api/sync sem token responde 401 (REQ-07)', async () => {
