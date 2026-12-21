@@ -7,7 +7,7 @@ export type PersonId = 'leonardo' | 'julia';
 
 export const PEOPLE: Record<PersonId, { name: string; short: string; color: string }> = {
   leonardo: { name: 'Leonardo', short: 'Leo', color: '#1B3A5C' },
-  julia: { name: 'Júlia', short: 'Júlia', color: '#A9852F' },
+  julia: { name: 'Júlia', short: 'Júlia', color: '#7C6118' },
 };
 
 export function toggleWanted(wantedBy: PersonId[], person: PersonId): PersonId[] {

@@ -21,7 +21,7 @@ test('Entrar com dados locais pede confirmação e migra', async ({ browser }) =
   await pageB.getByLabel('Código de convite').fill(code);
   await pageB.getByRole('button', { name: 'Entrar com código' }).click();
   expect(await dialogText).toContain(
-    'Você já tem títulos e rolês neste aparelho. Eles serão enviados para esta central. Continuar?',
+    'Você já tem itens neste aparelho. Eles serão enviados para esta central e vão aparecer para os dois. Continuar?',
   );
   await expect(pageB.locator('section.couple p.status')).toContainText('Conectado à central');
   await expect(pageB.locator('footer')).toContainText('sincronizado na nossa central');
@@ -44,9 +44,10 @@ test('Sair da central mantém os dados e para de sincronizar', async ({ browser 
   await expect(cardIn(listGroup(pageB, 'Só o Leo quer'), 'Duna 2')).toBeVisible();
 
   const dialogText = acceptNextDialog(pageB);
-  await pageB.getByRole('button', { name: 'Sair da central' }).click();
+  await pageB.getByText('Gerenciar esta central').click();
+  await pageB.getByRole('button', { name: 'Sair da central neste aparelho' }).click();
   expect(await dialogText).toContain(
-    'Sair da central? Os dados continuam neste aparelho, só param de sincronizar.',
+    'Sair da central neste aparelho? Os dados continuam aqui, mas param de sincronizar com o outro aparelho.',
   );
   await expect(pageB.locator('footer')).toContainText('Os dados ficam só neste navegador');
   await expect(pageB.getByRole('button', { name: 'Criar nossa central' })).toBeVisible();
@@ -78,7 +79,7 @@ test('Recusar entrar com dados locais não entra', async ({ browser }) => {
   await pageB.getByRole('button', { name: 'Já tenho um código' }).click();
   await pageB.getByLabel('Código de convite').fill(code);
   await pageB.getByRole('button', { name: 'Entrar com código' }).click();
-  expect(await dialogText).toContain('Você já tem títulos e rolês neste aparelho.');
+  expect(await dialogText).toContain('Você já tem itens neste aparelho.');
   await expect(pageB.getByRole('button', { name: 'Criar nossa central' })).toBeVisible();
   await expect(pageB.locator('footer')).toContainText('Os dados ficam só neste navegador');
   await expect(cardIn(listGroup(pageB, 'Só a Júlia quer'), 'Duna 2')).toBeVisible();

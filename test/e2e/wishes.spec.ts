@@ -28,7 +28,7 @@ test('Desejos: adicionar com de quem/preço/link, avançar, editar, apagar e car
   await page.getByRole('button', { name: 'Início', exact: true }).click();
   const wishesCard = page.locator('.summary-grid').getByRole('button', { name: /Desejos/ });
   await expect(wishesCard).toContainText('1');
-  await expect(wishesCard).toContainText('na lista de quero');
+  await expect(wishesCard).toContainText('desejos em aberto');
   await wishesCard.click();
   await expect(page.getByRole('heading', { name: 'Desejos', exact: true })).toBeVisible();
 

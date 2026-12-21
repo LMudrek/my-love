@@ -42,8 +42,8 @@ test('Importar JSON válido', async ({ page }) => {
   await page.goto('/');
 
   await page.setInputFiles('input[type="file"]', path.join(FIXTURES, 'import-valid.json'));
-  await expect(page.getByRole('status')).toHaveText(
-    'Importado: 1 título(s) e 1 rolê(s) novo(s).',
+  await expect(page.locator('section.couple').getByRole('status')).toHaveText(
+    'Importação concluída: 1 título(s) e 1 rolê(s) novo(s).',
   );
   await expect(cardIn(listGroup(page, 'Só o Leo quer'), 'Duna 2')).toBeVisible();
   await page.getByRole('button', { name: 'Rolês' }).click();
@@ -57,7 +57,9 @@ test('Importar JSON inválido', async ({ page }) => {
   await page.goto('/');
 
   await page.setInputFiles('input[type="file"]', path.join(FIXTURES, 'import-invalid.json'));
-  await expect(page.getByRole('alert')).toHaveText('Esse arquivo não é um JSON válido do app.');
+  await expect(page.getByRole('alert')).toHaveText(
+    'Não consegui importar esse arquivo. Escolha o JSON exportado pelo app e tente de novo.',
+  );
   await expect(cardIn(listGroup(page, 'Só o Leo quer'), 'Duna 2')).toBeVisible();
 });
 

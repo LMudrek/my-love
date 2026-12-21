@@ -41,7 +41,7 @@ test('Início: saudação, resumos navegáveis e próximos compromissos', async 
   const togetherCard = page.locator('.summary-grid').getByRole('button', { name: /Para ver juntos/ });
   await expect(togetherCard).toContainText('2');
   await togetherCard.click();
-  await expect(page.getByRole('button', { name: 'Filmes e séries' })).toHaveAttribute(
+  await expect(page.getByRole('button', { name: 'Filmes e séries', exact: true })).toHaveAttribute(
     'aria-current',
     'page',
   );

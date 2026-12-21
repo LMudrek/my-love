@@ -15,8 +15,8 @@ test('Troca de abas preserva os dados', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Rolês' })).toHaveAttribute('aria-current', 'page');
   await expect(cardIn(listGroup(page, 'Só a Júlia quer'), 'Jantar italiano')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Filmes e séries' }).click();
-  await expect(page.getByRole('button', { name: 'Filmes e séries' })).toHaveAttribute(
+  await page.getByRole('button', { name: 'Filmes e séries', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Filmes e séries', exact: true })).toHaveAttribute(
     'aria-current',
     'page',
   );
@@ -27,7 +27,7 @@ test('Recarregar volta para Filmes e séries e Ver com exemplos preenche', async
   await page.goto('/');
   await page.getByRole('button', { name: 'Rolês' }).click();
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Filmes e séries' })).toHaveAttribute(
+  await expect(page.getByRole('button', { name: 'Filmes e séries', exact: true })).toHaveAttribute(
     'aria-current',
     'page',
   );
