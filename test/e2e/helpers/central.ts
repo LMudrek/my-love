@@ -15,6 +15,7 @@ export async function createCentral(
 ): Promise<string> {
   await page.getByLabel(person === 'julia' ? 'Júlia' : 'Leonardo', { exact: true }).check();
   await page.getByRole('button', { name: 'Criar nossa central' }).click();
+  await expect(page.getByRole('heading', { name: 'Central pronta' })).toBeVisible();
   const status = page.locator('section.couple p.status');
   await expect(status).toContainText('Conectado à central');
   const text = (await status.textContent()) ?? '';
@@ -37,6 +38,7 @@ export async function joinCentral(
   await page.getByRole('button', { name: 'Já tenho um código' }).click();
   await page.getByLabel('Código de convite').fill(code);
   await page.getByRole('button', { name: 'Entrar com código' }).click();
+  await expect(page.getByRole('heading', { name: 'Central pronta' })).toBeVisible();
   await expect(page.locator('section.couple p.status')).toContainText('Conectado à central');
 }
 
