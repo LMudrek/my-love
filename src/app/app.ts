@@ -11,8 +11,10 @@ import { WeddingComponent } from '@presentation/wedding/wedding.component';
 import { TripsComponent } from '@presentation/trips/trips.component';
 import { WishesComponent } from '@presentation/wishes/wishes.component';
 import { MarketComponent } from '@presentation/market/market.component';
+import { IncomeComponent } from '@presentation/income/income.component';
+import { ExpensesComponent } from '@presentation/expenses/expenses.component';
 
-type Tab = 'home' | 'titles' | 'roles' | 'agenda' | 'wedding' | 'trips' | 'wishes' | 'market';
+type Tab = 'home' | 'titles' | 'roles' | 'agenda' | 'wedding' | 'trips' | 'wishes' | 'market' | 'income' | 'expenses';
 
 /** Central do Casal — MVP 1: Vamos fazer juntos. Sem conta, sem senha. */
 @Component({
@@ -27,6 +29,8 @@ type Tab = 'home' | 'titles' | 'roles' | 'agenda' | 'wedding' | 'trips' | 'wishe
     TripsComponent,
     WishesComponent,
     MarketComponent,
+    IncomeComponent,
+    ExpensesComponent,
     CoupleComponent,
     ConfirmDialogComponent,
   ],
@@ -107,6 +111,22 @@ type Tab = 'home' | 'titles' | 'roles' | 'agenda' | 'wedding' | 'trips' | 'wishe
       >
         Mercado
       </button>
+      <button
+        type="button"
+        [class.active]="tab() === 'income'"
+        [attr.aria-current]="tab() === 'income' ? 'page' : null"
+        (click)="tab.set('income')"
+      >
+        Renda
+      </button>
+      <button
+        type="button"
+        [class.active]="tab() === 'expenses'"
+        [attr.aria-current]="tab() === 'expenses' ? 'page' : null"
+        (click)="tab.set('expenses')"
+      >
+        Gastos
+      </button>
     </nav>
 
     <main>
@@ -125,8 +145,12 @@ type Tab = 'home' | 'titles' | 'roles' | 'agenda' | 'wedding' | 'trips' | 'wishe
         <app-trips />
       } @else if (tab() === 'wishes') {
         <app-wishes />
-      } @else {
+      } @else if (tab() === 'market') {
         <app-market />
+      } @else if (tab() === 'income') {
+        <app-income />
+      } @else {
+        <app-expenses />
       }
     </main>
 
@@ -266,7 +290,7 @@ export class App {
 
   protected async clear(): Promise<void> {
     const confirmed = await this.confirmDialog.confirm(
-      'Apagar tudo o que está salvo neste navegador (filmes, rolês, agenda, casamento, viagens, desejos e mercado)?',
+      'Apagar tudo o que está salvo neste navegador (filmes, rolês, agenda, casamento, viagens, desejos, mercado, renda e gastos)?',
     );
     if (confirmed) {
       this.shell.clearAll();

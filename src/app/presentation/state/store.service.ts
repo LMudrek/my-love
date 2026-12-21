@@ -53,12 +53,20 @@ import {
   editMarket as editMarketUseCase,
   removeMarketItem as removeMarketItemUseCase,
 } from '@application/modules/market-use-cases';
+import {
+  addExpense as addExpenseUseCase,
+  editExpense as editExpenseUseCase,
+  removeExpense as removeExpenseUseCase,
+  removeIncome as removeIncomeUseCase,
+  saveIncome as saveIncomeUseCase,
+} from '@application/modules/finance-use-cases';
 import { loadExamples as loadExamplesUseCase } from '@application/seed/load-examples';
 import { AgendaItem, NewAgenda } from '@domain/modules/agenda';
 import { NewVendor, VendorItem } from '@domain/modules/wedding';
 import { NewTrip, TripItem } from '@domain/modules/trips';
 import { NewWish, WishItem } from '@domain/modules/wishes';
 import { MarketItem, NewMarket } from '@domain/modules/market';
+import { ExpenseItem, IncomeItem, NewExpense, NewIncome } from '@domain/modules/finance';
 import { deriveRoleLists, deriveTitleLists } from '@domain/catalog/matching';
 import { PersonId } from '@domain/catalog/person';
 import { RoleItem, RoleStatus } from '@domain/catalog/role';
@@ -233,6 +241,23 @@ export class StoreService {
   }
   completePurchase(): number {
     return completePurchaseUseCase(this.deps);
+  }
+
+  // ---- Renda + Gastos (F5) ----
+  saveIncome(data: NewIncome): IncomeItem {
+    return saveIncomeUseCase(this.deps, data);
+  }
+  removeIncome(id: string): void {
+    removeIncomeUseCase(this.deps, id);
+  }
+  addExpense(data: NewExpense): ExpenseItem {
+    return addExpenseUseCase(this.deps, data);
+  }
+  editExpense(id: string, data: NewExpense): void {
+    editExpenseUseCase(this.deps, id, data);
+  }
+  removeExpense(id: string): void {
+    removeExpenseUseCase(this.deps, id);
   }
 
   // ---- Sincronização / migração ----
