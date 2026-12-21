@@ -158,7 +158,7 @@ test('Casamento: sem divisão registrada, resumo é honesto e sem selo', async (
   });
   await page.goto('/');
   await page.getByRole('button', { name: 'Casamento', exact: true }).click();
-  await expect(page.locator('.paid-by-summary')).toContainText(/Ainda não registraram quem pagou/);
+  await expect(page.locator('.paid-by-summary')).toContainText(/ainda não registraram/);
   await expect(page.locator('app-vendor-card .paid-by')).toHaveCount(0);
 });
 

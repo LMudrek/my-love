@@ -154,7 +154,7 @@ type EntryPath = 'create' | 'join';
     }
   `,
   styles: [`
-    .couple{background:var(--warm-white);border:1px solid var(--beige);border-radius:var(--radius);padding:20px;margin-bottom:20px}.couple.compact{padding:8px 12px;margin-bottom:16px}.compact-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.status{margin:8px 0}.compact-manage{border:0;margin:0 0 0 auto;padding:0}.compact-manage[open]{flex:1 1 100%;margin-left:0}.compact-manage summary{display:grid;place-items:center;min-height:44px;padding:8px 16px;border:1.5px solid var(--gold);border-radius:999px;width:fit-content;margin-left:auto;cursor:pointer}.compact-panel{margin-top:12px;border-top:1px solid var(--beige);padding-top:12px}
+    .couple{background:var(--warm-white);border:1px solid var(--beige);border-radius:var(--radius);padding:20px;margin-bottom:20px}.couple.compact{padding:8px 12px;margin-bottom:16px}.compact-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.compact-bar .status{margin:8px 0;flex:1 1 auto;min-width:0}.compact-manage{border:0;margin:0;padding:0;flex:0 0 auto}.compact-manage[open]{flex:1 1 100%}.compact-manage summary{display:grid;place-items:center;min-height:44px;padding:8px 16px;border:1.5px solid var(--gold);border-radius:999px;width:fit-content;margin-left:auto;cursor:pointer}.compact-panel{margin-top:12px;border-top:1px solid var(--beige);padding-top:12px}
      .guide{border-bottom:1px solid var(--beige);padding-bottom:20px;margin-bottom:20px}
     h2{font-size:clamp(28px,6vw,36px);line-height:1.12;margin:0} h3{font-size:24px;margin:0 0 8px}
     .guide-intro,.intro,.hint,.status,.field-help,.path-panel p,.manage p,.import-box p{color:var(--blue-ink)}

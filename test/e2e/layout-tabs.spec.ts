@@ -114,8 +114,13 @@ async function layoutProblems(page: Page): Promise<string[]> {
       (el) => {
         if (el.classList.contains('skip-link')) return false;
         const rect = el.getBoundingClientRect();
-        const style = getComputedStyle(el);
-        return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden';
+        // checkVisibility exclui conteúdo de <details> fechado, que o
+        // Chromium ainda mede com caixa sobre o conteúdo seguinte.
+        const visible =
+          typeof el.checkVisibility === 'function'
+            ? el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+            : getComputedStyle(el).visibility !== 'hidden';
+        return rect.width > 0 && rect.height > 0 && visible;
       },
     );
     for (const el of controls) {
