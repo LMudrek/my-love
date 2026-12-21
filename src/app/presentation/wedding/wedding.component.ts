@@ -150,7 +150,7 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
       </form>
 
       @if (facade.sortedVendors().length === 0) {
-        <app-empty-state title="Nenhum fornecedor cadastrado" description="Adicione quem já foi contratado ou quem vocês estão avaliando, com valor e prazo quando souberem." actionLabel="Adicionar fornecedor" (action)="focusFirstField()" />
+        <app-empty-state title="Nenhum fornecedor cadastrado" description="Adicione quem já foi contratado ou quem vocês estão avaliando, com valor e prazo quando souberem." actionLabel="Preencher fornecedor" (action)="focusFirstField()" />
       } @else {
         <div class="cards">
           @for (vendor of facade.sortedVendors(); track vendor.id) {

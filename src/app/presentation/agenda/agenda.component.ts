@@ -122,7 +122,7 @@ import {
 
       <h3 class="list-title">Compromissos de {{ monthLabel() }}</h3>
       @if (monthEvents().length === 0) {
-        <app-empty-state title="Nenhum compromisso neste mês" description="Adicione um compromisso acima ou navegue para outro mês para ver o que vem depois." actionLabel="Adicionar compromisso" (action)="focusFirstField()" />
+        <app-empty-state title="Nenhum compromisso neste mês" description="Adicione um compromisso acima ou navegue para outro mês para ver o que vem depois." actionLabel="Preencher compromisso" (action)="focusFirstField()" />
       } @else {
         <div class="cards">
           @for (event of monthEvents(); track event.id + event.date) {
