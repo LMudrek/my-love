@@ -23,7 +23,7 @@ test('Apagar tudo num aparelho não ressuscita no outro', async ({ browser }) =>
   const dialogText = acceptNextDialog(pageA);
   await pageA.getByRole('button', { name: 'Apagar tudo' }).click();
   expect(await dialogText).toContain(
-    'Apagar tudo o que está salvo neste navegador (filmes, rolês, agenda e casamento)?',
+    'Apagar tudo o que está salvo neste navegador (filmes, rolês, agenda, casamento, viagens, desejos e mercado)?',
   );
   await expect(pageA.getByText('Nada por aqui ainda.')).toBeVisible();
 
@@ -45,7 +45,7 @@ test("Recusar 'Apagar tudo' não apaga nada", async ({ page }) => {
   const dialogText = dismissNextDialog(page);
   await page.getByRole('button', { name: 'Apagar tudo' }).click();
   expect(await dialogText).toContain(
-    'Apagar tudo o que está salvo neste navegador (filmes, rolês, agenda e casamento)?',
+    'Apagar tudo o que está salvo neste navegador (filmes, rolês, agenda, casamento, viagens, desejos e mercado)?',
   );
   await expect(cardIn(listGroup(page, 'Só o Leo quer'), 'Duna 2')).toBeVisible();
 });

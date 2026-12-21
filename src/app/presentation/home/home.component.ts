@@ -3,13 +3,13 @@ import { HomeFacade } from './home.facade';
 import { AgendaCardComponent } from '@presentation/shared/agenda-card/agenda-card.component';
 import { formatDateLong } from '@domain/modules/agenda';
 
-export type HomeTab = 'titles' | 'roles' | 'agenda' | 'wedding';
+export type HomeTab = 'titles' | 'roles' | 'agenda' | 'wedding' | 'wishes' | 'market';
 
 /**
  * Início (F3): saudação, países visitados, grade de resumos navegáveis
  * e próximos compromissos. Sem sortear, sem prévia de mercado (não
- * existem no artefato). Desejos entra no resumo quando a aba existir
- * (F5) — a conta já está pronta na facade/domínio.
+ * existem no artefato). Desejos (quero) e Mercado (para comprar)
+ * entraram no resumo na F4.
  */
 @Component({
   selector: 'app-home',
@@ -53,6 +53,16 @@ export type HomeTab = 'titles' | 'roles' | 'agenda' | 'wedding';
           <span class="summary-label">Para ver juntos</span>
           <span class="summary-value">{{ facade.summary().togetherUnwatched }}</span>
           <span class="summary-detail">não vistos</span>
+        </button>
+        <button type="button" class="summary-card" (click)="navigate.emit('wishes')">
+          <span class="summary-label">Desejos</span>
+          <span class="summary-value">{{ facade.summary().wishesQuero }}</span>
+          <span class="summary-detail">na lista de quero</span>
+        </button>
+        <button type="button" class="summary-card" (click)="navigate.emit('market')">
+          <span class="summary-label">Mercado</span>
+          <span class="summary-value">{{ facade.summary().marketToBuy }}</span>
+          <span class="summary-detail">para comprar</span>
         </button>
       </nav>
 

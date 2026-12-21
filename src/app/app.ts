@@ -8,8 +8,11 @@ import { CoupleComponent } from '@presentation/couple/couple.component';
 import { RolesComponent } from '@presentation/roles/roles.component';
 import { TitlesComponent } from '@presentation/titles/titles.component';
 import { WeddingComponent } from '@presentation/wedding/wedding.component';
+import { TripsComponent } from '@presentation/trips/trips.component';
+import { WishesComponent } from '@presentation/wishes/wishes.component';
+import { MarketComponent } from '@presentation/market/market.component';
 
-type Tab = 'home' | 'titles' | 'roles' | 'agenda' | 'wedding';
+type Tab = 'home' | 'titles' | 'roles' | 'agenda' | 'wedding' | 'trips' | 'wishes' | 'market';
 
 /** Central do Casal — MVP 1: Vamos fazer juntos. Sem conta, sem senha. */
 @Component({
@@ -21,6 +24,9 @@ type Tab = 'home' | 'titles' | 'roles' | 'agenda' | 'wedding';
     RolesComponent,
     AgendaComponent,
     WeddingComponent,
+    TripsComponent,
+    WishesComponent,
+    MarketComponent,
     CoupleComponent,
     ConfirmDialogComponent,
   ],
@@ -77,6 +83,30 @@ type Tab = 'home' | 'titles' | 'roles' | 'agenda' | 'wedding';
       >
         Casamento
       </button>
+      <button
+        type="button"
+        [class.active]="tab() === 'trips'"
+        [attr.aria-current]="tab() === 'trips' ? 'page' : null"
+        (click)="tab.set('trips')"
+      >
+        Viagens
+      </button>
+      <button
+        type="button"
+        [class.active]="tab() === 'wishes'"
+        [attr.aria-current]="tab() === 'wishes' ? 'page' : null"
+        (click)="tab.set('wishes')"
+      >
+        Desejos
+      </button>
+      <button
+        type="button"
+        [class.active]="tab() === 'market'"
+        [attr.aria-current]="tab() === 'market' ? 'page' : null"
+        (click)="tab.set('market')"
+      >
+        Mercado
+      </button>
     </nav>
 
     <main>
@@ -89,8 +119,14 @@ type Tab = 'home' | 'titles' | 'roles' | 'agenda' | 'wedding';
         <app-roles />
       } @else if (tab() === 'agenda') {
         <app-agenda />
-      } @else {
+      } @else if (tab() === 'wedding') {
         <app-wedding />
+      } @else if (tab() === 'trips') {
+        <app-trips />
+      } @else if (tab() === 'wishes') {
+        <app-wishes />
+      } @else {
+        <app-market />
       }
     </main>
 
@@ -230,7 +266,7 @@ export class App {
 
   protected async clear(): Promise<void> {
     const confirmed = await this.confirmDialog.confirm(
-      'Apagar tudo o que está salvo neste navegador (filmes, rolês, agenda e casamento)?',
+      'Apagar tudo o que está salvo neste navegador (filmes, rolês, agenda, casamento, viagens, desejos e mercado)?',
     );
     if (confirmed) {
       this.shell.clearAll();

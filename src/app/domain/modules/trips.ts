@@ -65,3 +65,25 @@ export function visitedCountries(trips: TripItem[]): string[] {
   }
   return [...seen.values()];
 }
+
+export const TRIP_STATUS_LABELS: Record<TripStatus, string> = {
+  desejada: 'Desejada',
+  planejada: 'Planejada',
+  feita: 'Feita',
+};
+
+/** Avanço cíclico do estado (como no artefato): feita volta p/ desejada. */
+export function nextTripStatus(status: TripStatus): TripStatus {
+  const i = TRIP_STATUSES.indexOf(status);
+  return TRIP_STATUSES[(i + 1) % TRIP_STATUSES.length];
+}
+
+/** Lista ordenada por estado, depois data (sem data por último) e destino. */
+export function sortTrips(trips: TripItem[]): TripItem[] {
+  return [...trips].sort(
+    (a, b) =>
+      TRIP_STATUSES.indexOf(a.status) - TRIP_STATUSES.indexOf(b.status) ||
+      (a.date ?? '9999-12-31').localeCompare(b.date ?? '9999-12-31') ||
+      a.destination.localeCompare(b.destination, 'pt-BR'),
+  );
+}

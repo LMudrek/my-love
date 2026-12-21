@@ -4,6 +4,7 @@ import { TitleItem } from '../catalog/title';
 import { AgendaEvent, AgendaItem, countNextThreeWeeks, upcomingEvents } from './agenda';
 import { TripItem, visitedCountries } from './trips';
 import { effectiveWeddingDate, WeddingConfig, weddingDaysRemaining } from './wedding';
+import { MarketItem } from './market';
 import { WishItem } from './wishes';
 
 /**
@@ -21,8 +22,10 @@ export interface HomeSummary {
   roleIdeas: number;
   /** Para ver juntos: "Ver juntos" (quero, os dois marcaram) + Assistindo. */
   togetherUnwatched: number;
-  /** Desejos em estado quero (0 até a F5). */
+  /** Desejos em estado quero. */
   wishesQuero: number;
+  /** Itens de mercado para comprar. */
+  marketToBuy: number;
   /** Países distintos de viagens feitas (0 até a F4). */
   visitedCountries: string[];
   /** Próximos compromissos, até 3 (aniversário rola p/ próxima ocorrência). */
@@ -36,6 +39,7 @@ export interface HomeInput {
   wedding: WeddingConfig[];
   trips: TripItem[];
   wishes: WishItem[];
+  market?: MarketItem[];
 }
 
 export function homeSummary(input: HomeInput, today: string): HomeSummary {
@@ -48,6 +52,7 @@ export function homeSummary(input: HomeInput, today: string): HomeSummary {
     roleIdeas: input.roles.filter((role) => role.status === 'ideia').length,
     togetherUnwatched: lists.together.length + lists.watching.length,
     wishesQuero: input.wishes.filter((wish) => wish.status === 'quero').length,
+    marketToBuy: (input.market ?? []).filter((i) => i.status === 'para-comprar').length,
     visitedCountries: visitedCountries(input.trips),
     upcoming: upcomingEvents(input.agenda, input.trips, today, 3),
   };

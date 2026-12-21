@@ -19,7 +19,7 @@ export type Who = 'julia' | 'leonardo' | 'casal';
 export const WHO_VALUES: readonly Who[] = ['julia', 'leonardo', 'casal'];
 export const WHO_LABELS: Record<Who, string> = {
   julia: 'Júlia',
-  leonardo: 'Leo',
+  leonardo: 'Leonardo',
   casal: 'Casal',
 };
 
@@ -114,4 +114,27 @@ export function createExpenseItem(id: string, data: NewExpense, now: number): Ex
 
 export function editExpenseItem(item: ExpenseItem, data: NewExpense, now: number): ExpenseItem {
   return editModuleItem(item, normalizeExpense(data), EXPENSE_FIELDS, now);
+}
+
+/** Renda: mês mais recente primeiro. */
+export function sortIncomes(incomes: IncomeItem[]): IncomeItem[] {
+  return [...incomes].sort((a, b) => b.month.localeCompare(a.month));
+}
+
+/** Gastos: data mais recente primeiro, depois título. Sem totais. */
+export function sortExpenses(expenses: ExpenseItem[]): ExpenseItem[] {
+  return [...expenses].sort(
+    (a, b) => b.date.localeCompare(a.date) || a.title.localeCompare(b.title, 'pt-BR'),
+  );
+}
+
+const MONTHS_PT = [
+  'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
+  'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro',
+] as const;
+
+/** `2026-12` → `dezembro de 2026`. */
+export function formatMonthLong(month: string): string {
+  const [year, m] = month.split('-').map(Number);
+  return `${MONTHS_PT[m - 1]} de ${year}`;
 }
