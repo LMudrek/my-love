@@ -123,3 +123,64 @@ describe('casos de uso agenda/casamento', () => {
     assert.equal(f.state.vendors[0].status, 'cotando');
   });
 });
+
+import { formatTodayLong, homeSummary } from '../../out-tsc/tests/domain/modules/home.js';
+
+describe('início: resumo derivado', () => {
+  it('contagens por módulo, países de viagens feitas e próximos 3', () => {
+    const summary = homeSummary(
+      {
+        titles: [
+          { id: 't1', title: 'A', kind: 'filme', source: 'manual', wantedBy: ['leonardo', 'julia'], status: 'quero', createdAt: 1 },
+          { id: 't2', title: 'B', kind: 'serie', source: 'manual', wantedBy: [], status: 'assistindo', createdAt: 1 },
+          { id: 't3', title: 'C', kind: 'filme', source: 'manual', wantedBy: ['julia'], status: 'quero', createdAt: 1 },
+          { id: 't4', title: 'D', kind: 'filme', source: 'manual', wantedBy: ['leonardo', 'julia'], status: 'assistido', createdAt: 1 },
+        ],
+        roles: [
+          { id: 'r1', title: 'Jantar', type: 'jantar', wantedBy: [], status: 'ideia', createdAt: 1 },
+          { id: 'r2', title: 'Cinema', type: 'cinema', wantedBy: [], status: 'feito', createdAt: 1 },
+        ],
+        agenda: [
+          agenda('a1', { title: 'Dentista', date: '2026-12-24', type: 'compromisso' }),
+          agenda('a2', { title: 'Aniversário', date: '1995-12-25', type: 'aniversario' }),
+        ],
+        wedding: [],
+        trips: [
+          { id: 'v1', destination: 'Lisboa', country: 'Portugal', date: '2025-05-01', budgetBRL: null, status: 'feita', createdAt: 1 },
+          { id: 'v2', destination: 'Porto', country: ' portugal ', date: '2025-05-03', budgetBRL: null, status: 'feita', createdAt: 1 },
+          { id: 'v3', destination: 'Foz', country: 'Brasil', date: '2026-12-29', budgetBRL: null, status: 'planejada', createdAt: 1 },
+        ],
+        wishes: [
+          { id: 'w1', title: 'Livro', who: 'julia', priceBRL: null, link: '', status: 'quero', createdAt: 1 },
+        ],
+      },
+      '2026-12-21',
+    );
+    assert.equal(summary.agendaNextThreeWeeks, 3); // dentista + aniversário + viagem
+    assert.equal(summary.weddingDate, '2028-08-19'); // padrão sem config
+    assert.ok(summary.weddingDays > 0);
+    assert.equal(summary.roleIdeas, 1);
+    assert.equal(summary.togetherUnwatched, 2); // ver juntos + assistindo
+    assert.equal(summary.wishesQuero, 1);
+    assert.deepEqual(summary.visitedCountries, ['Portugal']);
+    assert.deepEqual(
+      summary.upcoming.map((e) => e.title),
+      ['Dentista', 'Aniversário', 'Foz, Brasil'],
+    );
+  });
+
+  it('vazio não quebra: zeros, nenhum país, nenhum compromisso', () => {
+    const summary = homeSummary(
+      { titles: [], roles: [], agenda: [], wedding: [], trips: [], wishes: [] },
+      '2026-12-21',
+    );
+    assert.equal(summary.agendaNextThreeWeeks, 0);
+    assert.deepEqual(summary.visitedCountries, []);
+    assert.deepEqual(summary.upcoming, []);
+  });
+
+  it('data de hoje por extenso com dia da semana certo', () => {
+    // 21/12/2026 é segunda-feira (conferido via date -d).
+    assert.equal(formatTodayLong('2026-12-21'), 'segunda-feira, 21 de dezembro de 2026');
+  });
+});

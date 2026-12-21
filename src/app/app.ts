@@ -3,18 +3,20 @@ import { ShellFacade } from '@presentation/shell/shell.facade';
 import { ConfirmDialogComponent } from '@presentation/shared/confirm-dialog/confirm-dialog.component';
 import { ConfirmDialogService } from '@presentation/shared/confirm-dialog/confirm-dialog.service';
 import { AgendaComponent } from '@presentation/agenda/agenda.component';
+import { HomeComponent } from '@presentation/home/home.component';
 import { CoupleComponent } from '@presentation/couple/couple.component';
 import { RolesComponent } from '@presentation/roles/roles.component';
 import { TitlesComponent } from '@presentation/titles/titles.component';
 import { WeddingComponent } from '@presentation/wedding/wedding.component';
 
-type Tab = 'titles' | 'roles' | 'agenda' | 'wedding';
+type Tab = 'home' | 'titles' | 'roles' | 'agenda' | 'wedding';
 
 /** Central do Casal — MVP 1: Vamos fazer juntos. Sem conta, sem senha. */
 @Component({
   selector: 'app-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    HomeComponent,
     TitlesComponent,
     RolesComponent,
     AgendaComponent,
@@ -35,6 +37,14 @@ type Tab = 'titles' | 'roles' | 'agenda' | 'wedding';
     </header>
 
     <nav class="tabs" aria-label="Seções da central">
+      <button
+        type="button"
+        [class.active]="tab() === 'home'"
+        [attr.aria-current]="tab() === 'home' ? 'page' : null"
+        (click)="tab.set('home')"
+      >
+        Início
+      </button>
       <button
         type="button"
         [class.active]="tab() === 'titles'"
@@ -71,7 +81,9 @@ type Tab = 'titles' | 'roles' | 'agenda' | 'wedding';
 
     <main>
       <app-couple />
-      @if (tab() === 'titles') {
+      @if (tab() === 'home') {
+        <app-home (navigate)="tab.set($event)" />
+      } @else if (tab() === 'titles') {
         <app-titles />
       } @else if (tab() === 'roles') {
         <app-roles />
