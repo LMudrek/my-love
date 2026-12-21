@@ -8,7 +8,7 @@ Sem conta, sem senha, sem pagamento: cada um se identifica pelo seletor
 central (código de convite de 8 caracteres).
 
 Linguagem do projeto em `CONTEXT.md`, decisões em `docs/adr/`,
-operação em `OBSERVABILITY.md`, release em `RELEASING.md` e experiência/content design em `UX.md`.
+operação em `OBSERVABILITY.md`, release em `RELEASING.md`, experiência/content design em `UX.md` e a camada MCP para agentes em `MCP.md`.
 
 ## O que tem
 
@@ -115,6 +115,16 @@ npm run test:synthetic # usuário sintético contra produção (só leitura)
 
 Nada de chave inventada: sem chave, o TMDB fica desativado e o app usa
 TVMaze + cadastro manual.
+
+## MCP para agentes de IA
+
+O mesmo Worker expõe `POST /mcp` (Model Context Protocol, revisões
+2026-07-28 e legado 2025-11-25/2025-06-18/2025-03-26, stateless):
+9 tools para criar uma central, entrar com código de convite e
+gerenciar as 10 coleções, com o mesmo token de membro do app (header
+`Authorization: Bearer`, fallback em argumento). Sem apagar tudo, sem
+operação em massa, sem OAuth (ADR-012). Como conectar, tools, modelo
+de segurança e riscos em `MCP.md`.
 
 ## Persistência compartilhada (Cloudflare)
 

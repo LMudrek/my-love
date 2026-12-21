@@ -15,6 +15,7 @@ export type RouteLabel =
   | 'couple_regenerate'
   | 'sync'
   | 'telemetry'
+  | 'mcp'
   | 'other';
 
 const ROUTES: Record<string, RouteLabel> = {
@@ -24,6 +25,7 @@ const ROUTES: Record<string, RouteLabel> = {
   '/api/couple/regenerate-code': 'couple_regenerate',
   '/api/sync': 'sync',
   '/api/telemetry': 'telemetry',
+  '/mcp': 'mcp',
 };
 
 /** Rótulo de rota por allowlist — path cru nunca vai para log/métrica
@@ -59,14 +61,64 @@ export type Outcome =
   | 'validation_error'
   | 'too_large'
   | 'not_found'
+  | 'mcp_ok'
+  | 'mcp_tool_error'
+  | 'mcp_protocol_error'
   | 'error';
 
+/** Resultado de negócio de uma chamada /mcp (REQ-MCP-35). */
+export type McpOutcome = 'ok' | 'tool_error' | 'protocol_error' | 'unauthorized' | 'rate_limited';
+
+const MCP_METHODS = new Set([
+  'server/discover',
+  'initialize',
+  'ping',
+  'tools/list',
+  'tools/call',
+  'notifications/initialized',
+  'notifications/cancelled',
+]);
+const MCP_TOOLS = new Set([
+  'central_criar',
+  'central_entrar',
+  'central_codigo_novo',
+  'central_resumo',
+  'colecao_listar',
+  'item_adicionar',
+  'item_editar',
+  'item_remover',
+  'casamento_resumo',
+  'none',
+]);
+
+/** Rótulo fechado de método MCP para o log (desconhecido vira other). */
+export function mcpMethodLabel(method: string): string {
+  return MCP_METHODS.has(method) ? method : 'other';
+}
+
+/** Rótulo fechado de tool MCP para o log (desconhecida vira other). */
+export function mcpToolLabel(tool: string): string {
+  return MCP_TOOLS.has(tool) ? tool : 'other';
+}
+
 /** Resultado de negócio a partir de rota + método + status. */
-export function classifyOutcome(route: RouteLabel, method: string, status: number): Outcome {
+export function classifyOutcome(
+  route: RouteLabel,
+  method: string,
+  status: number,
+  mcpOutcome?: McpOutcome,
+): Outcome {
   if (method === 'OPTIONS') return 'preflight';
   if (status === 429) return 'rate_limited';
   if (status === 401) return 'unauthorized';
   if (status === 413) return 'too_large';
+  if (route === 'mcp') {
+    if (mcpOutcome === 'ok') return 'mcp_ok';
+    if (mcpOutcome === 'tool_error') return 'mcp_tool_error';
+    if (mcpOutcome === 'protocol_error') return 'mcp_protocol_error';
+    if (status >= 500) return 'error';
+    return status === 200 || status === 202 ? 'mcp_ok' : 'mcp_protocol_error';
+  }
   if (status >= 500) return route === 'health' ? 'health_degraded' : 'error';
   if (status === 400) return 'validation_error';
   if (route === 'health') return status === 200 ? 'health_ok' : 'health_degraded';
@@ -89,6 +141,10 @@ export interface RequestContext {
   stagesMs: Record<string, number>;
   /** Eventos de telemetria do cliente aceitos nesta request. */
   clientEvents?: number;
+  /** Rótulos fechados do /mcp (nunca argumentos/token/código). */
+  mcpMethod?: string;
+  mcpTool?: string;
+  mcpOutcome?: McpOutcome;
 }
 
 export function newRequestContext(
@@ -128,6 +184,8 @@ export interface LogEvent {
   counts?: RequestContext['counts'];
   stagesMs: Record<string, number>;
   clientEvents?: number;
+  mcpMethod?: string;
+  mcpTool?: string;
 }
 
 /**
@@ -148,11 +206,15 @@ export function buildLogEvent(
     method: ctx.method,
     status,
     durationMs: Math.round((finishedAt - ctx.startedAt) * 10) / 10,
-    outcome: classifyOutcome(ctx.route, ctx.method, status),
+    outcome: classifyOutcome(ctx.route, ctx.method, status, ctx.mcpOutcome),
     stagesMs: ctx.stagesMs,
   };
   if (ctx.counts) event.counts = ctx.counts;
   if (ctx.clientEvents !== undefined) event.clientEvents = ctx.clientEvents;
+  if (ctx.route === 'mcp') {
+    event.mcpMethod = mcpMethodLabel(ctx.mcpMethod ?? 'other');
+    event.mcpTool = mcpToolLabel(ctx.mcpTool ?? 'none');
+  }
   return event;
 }
 
@@ -170,7 +232,7 @@ export interface MetricDataPoint {
  * indexes: [route] (chave de amostragem)
  */
 export function buildMetricDataPoint(ctx: RequestContext, status: number, finishedAt: number): MetricDataPoint {
-  const outcome = classifyOutcome(ctx.route, ctx.method, status);
+  const outcome = classifyOutcome(ctx.route, ctx.method, status, ctx.mcpOutcome);
   return {
     blobs: [ctx.route, ctx.method, `${Math.floor(status / 100)}xx`, outcome],
     doubles: [

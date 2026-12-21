@@ -30,3 +30,31 @@ export function corsHeaders(req: Request): Record<string, string> {
     Vary: 'Origin',
   };
 }
+
+/**
+ * Origem do /mcp (REQ-MCP-30/31, D6): cliente MCP típico não é browser
+ * e não manda Origin — sem Origin, processa. Com Origin, ela precisa
+ * estar na allowlist atual ou ser localhost/127.0.0.1 em qualquer porta
+ * (MCP Inspector e hosts locais); qualquer outra é 403 antes de ler
+ * corpo ou D1 (DNS rebinding). Nunca `*`. As rotas /api/* não usam
+ * isto: a allowlist delas continua só a de cima.
+ */
+export function isMcpOriginAllowed(origin: string): boolean {
+  if (ALLOWED_ORIGINS.includes(origin)) return true;
+  return /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/.test(origin);
+}
+
+/** Headers CORS do /mcp, só para origem permitida; `{}` sem Origin. */
+export function mcpCorsHeaders(req: Request): Record<string, string> {
+  const origin = req.headers.get('Origin');
+  if (!origin || !isMcpOriginAllowed(origin)) return {};
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Headers':
+      'Authorization, Content-Type, MCP-Protocol-Version, Mcp-Method, Mcp-Name, ' +
+      'Mcp-Session-Id, X-Correlation-Id',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Expose-Headers': 'X-Correlation-Id',
+    Vary: 'Origin',
+  };
+}

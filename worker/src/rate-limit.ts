@@ -70,3 +70,16 @@ export async function checkRateLimit(
   }
   return true;
 }
+
+/**
+ * Limites do MCP (REQ-MCP-16), na mesma tabela e pelo mesmo
+ * `checkRateLimit`: escrita de dados e código novo por central,
+ * leitura por central, protocolo sem credencial por IP. Criar/entrar
+ * reusam os limites e as chaves do REST (create|/join-global|/<code>|),
+ * para o MCP não virar desvio do limite.
+ */
+export const MCP_WRITE_LIMIT_PER_HOUR = 300;
+export const MCP_READ_LIMIT_PER_HOUR = 600;
+export const MCP_CODE_LIMIT_PER_HOUR = 10;
+export const MCP_PROTOCOL_LIMIT_PER_HOUR = 300;
+export const MCP_LIMIT_WINDOW_MS = 60 * 60 * 1000;

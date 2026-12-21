@@ -209,3 +209,19 @@ describe('SLI semanal', () => {
     assert.equal(result.withinBudget, false);
   });
 });
+
+describe('rota /mcp na observabilidade (REQ-MCP-34/35)', () => {
+  it('routeLabel reconhece /mcp e o log ganha só os rótulos fechados', () => {
+    assert.equal(routeLabel('/mcp'), 'mcp');
+    const ctx = newRequestContext(UUID, 'mcp', 'POST', 1000);
+    ctx.mcpMethod = 'tools/call';
+    ctx.mcpTool = 'central_resumo';
+    ctx.mcpOutcome = 'ok';
+    const event = buildLogEvent(ctx, 200, 1050);
+    assert.equal(event.outcome, 'mcp_ok');
+    assert.equal(event.mcpMethod, 'tools/call');
+    assert.equal(event.mcpTool, 'central_resumo');
+    assert.equal(classifyOutcome('mcp', 'POST', 200, 'tool_error'), 'mcp_tool_error');
+    assert.equal(classifyOutcome('mcp', 'POST', 401, 'unauthorized'), 'unauthorized');
+  });
+});
