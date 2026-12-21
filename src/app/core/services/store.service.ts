@@ -18,28 +18,14 @@ import {
 } from '../../domain/catalog/title';
 import { SyncState } from '../../domain/sync/merge';
 import { clearAllState, importIntoState } from '../../domain/sync/tombstones';
-import { parseStoredState } from '../../domain/sync/validation';
-
-const STORAGE_KEY = 'central-do-casal-mvp1-v1';
+import { Clock } from '../../domain/ports/clock.port';
+import { IdGenerator } from '../../domain/ports/id-generator.port';
+import { TitleRepository } from '../../domain/ports/title-repository.port';
+import { LocalStorageTitleRepository } from '../../infrastructure/storage/local-storage-title.repository';
+import { CryptoIdGenerator } from '../../infrastructure/system/crypto-id.generator';
+import { SystemClock } from '../../infrastructure/system/system-clock';
 
 type StoredState = SyncState;
-
-function load(): StoredState {
-  try {
-    // Validação de forma na borda (T9): corrompido vira vazio, item
-    // inválido é derrubado sozinho — nunca `JSON.parse(...) as T`.
-    return parseStoredState(localStorage.getItem(STORAGE_KEY));
-  } catch {
-    return { titles: [], roles: [], deleted: [] };
-  }
-}
-
-/** Id local de item novo. A T11 move isto para o adaptador
- * `infrastructure/system/crypto-id.generator.ts` (porta IdGenerator). */
-function newId(): string {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
-  return `id-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-}
 
 /**
  * Fonte única de verdade do MVP 1. Dados só no navegador (localStorage),
@@ -49,7 +35,13 @@ function newId(): string {
  */
 @Injectable({ providedIn: 'root' })
 export class StoreService {
-  private readonly state = signal<StoredState>(load());
+  // Portas (T10) com adaptadores atuais (T11): persistência local,
+  // relógio e ids são detalhe substituível, não global solto.
+  private readonly repository: TitleRepository = new LocalStorageTitleRepository();
+  private readonly clock: Clock = new SystemClock();
+  private readonly ids: IdGenerator = new CryptoIdGenerator();
+
+  private readonly state = signal<StoredState>(this.repository.loadState());
 
   readonly titles = computed(() => this.state().titles);
   readonly roles = computed(() => this.state().roles);
@@ -58,11 +50,7 @@ export class StoreService {
 
   constructor() {
     effect(() => {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(this.state()));
-      } catch {
-        // Armazenamento cheio/indisponível: o app continua em memória.
-      }
+      this.repository.saveState(this.state());
     });
   }
 
@@ -70,17 +58,17 @@ export class StoreService {
   addTitle(data: Omit<TitleItem, 'id' | 'wantedBy' | 'status' | 'createdAt'>): TitleItem {
     const item: TitleItem = {
       ...data,
-      id: newId(),
+      id: this.ids.newId(),
       wantedBy: [],
       status: 'quero',
-      createdAt: Date.now(),
+      createdAt: this.clock.now(),
     };
     this.state.update((s) => ({ ...s, titles: [item, ...s.titles] }));
     return item;
   }
 
   toggleTitleWanted(id: string, person: PersonId): void {
-    this.updateTitle(id, (t) => toggleTitleWanted(t, person, Date.now()));
+    this.updateTitle(id, (t) => toggleTitleWanted(t, person, this.clock.now()));
   }
 
   setTitleStatus(id: string, status: TitleStatus): void {
@@ -105,7 +93,7 @@ export class StoreService {
     this.state.update((s) => ({
       ...s,
       titles: s.titles.filter((t) => t.id !== id),
-      deleted: [...s.deleted, { id, kind: 'title' as const, deletedAt: Date.now() }],
+      deleted: [...s.deleted, { id, kind: 'title' as const, deletedAt: this.clock.now() }],
     }));
   }
 
@@ -113,7 +101,7 @@ export class StoreService {
     this.state.update((s) => ({
       ...s,
       titles: s.titles.map((t) =>
-        t.id === id ? { ...fn(t), updatedAt: Date.now() } : t,
+        t.id === id ? { ...fn(t), updatedAt: this.clock.now() } : t,
       ),
     }));
   }
@@ -128,17 +116,17 @@ export class StoreService {
   }): RoleItem {
     const item: RoleItem = {
       ...data,
-      id: newId(),
+      id: this.ids.newId(),
       wantedBy: [],
       status: 'ideia',
-      createdAt: Date.now(),
+      createdAt: this.clock.now(),
     };
     this.state.update((s) => ({ ...s, roles: [item, ...s.roles] }));
     return item;
   }
 
   toggleRoleWanted(id: string, person: PersonId): void {
-    this.updateRole(id, (r) => toggleRoleWanted(r, person, Date.now()));
+    this.updateRole(id, (r) => toggleRoleWanted(r, person, this.clock.now()));
   }
 
   setRoleStatus(id: string, status: RoleStatus): void {
@@ -149,14 +137,14 @@ export class StoreService {
     this.state.update((s) => ({
       ...s,
       roles: s.roles.filter((r) => r.id !== id),
-      deleted: [...s.deleted, { id, kind: 'role' as const, deletedAt: Date.now() }],
+      deleted: [...s.deleted, { id, kind: 'role' as const, deletedAt: this.clock.now() }],
     }));
   }
 
   private updateRole(id: string, fn: (r: RoleItem) => RoleItem): void {
     this.state.update((s) => ({
       ...s,
-      roles: s.roles.map((r) => (r.id === id ? { ...fn(r), updatedAt: Date.now() } : r)),
+      roles: s.roles.map((r) => (r.id === id ? { ...fn(r), updatedAt: this.clock.now() } : r)),
     }));
   }
 
@@ -190,10 +178,10 @@ export class StoreService {
 
   /** Preenche o app com exemplos para ver a lógica funcionando. */
   loadExamples(): void {
-    const now = Date.now();
+    const now = this.clock.now();
     const titles: TitleItem[] = [
       {
-        id: newId(),
+        id: this.ids.newId(),
         title: 'Exemplo: uma série que os dois querem ver',
         kind: 'serie',
         source: 'manual',
@@ -202,7 +190,7 @@ export class StoreService {
         createdAt: now,
       },
       {
-        id: newId(),
+        id: this.ids.newId(),
         title: 'Exemplo: um filme só do Leo',
         kind: 'filme',
         source: 'manual',
@@ -213,7 +201,7 @@ export class StoreService {
     ];
     const roles: RoleItem[] = [
       {
-        id: newId(),
+        id: this.ids.newId(),
         title: 'Exemplo: jantar no nosso lugar favorito',
         type: 'jantar',
         place: 'A combinar',
@@ -227,6 +215,6 @@ export class StoreService {
 
   /** Apaga tudo localmente com tombstones (H2) — o push leva os tombstones. */
   clearAll(): void {
-    this.state.set(clearAllState(this.state()));
+    this.state.set(clearAllState(this.state(), this.clock.now()));
   }
 }
