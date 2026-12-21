@@ -61,10 +61,13 @@ a {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Auditoria de layout 21/12/2026: campo nunca força a grade além da tela. */
 input,
 select,
 textarea {
   min-height: 48px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 button:focus-visible,
@@ -83,6 +86,16 @@ a:focus-visible {
 
 img {
   max-width: 100%;
+}
+
+/* Auditoria de layout 21/12/2026: título/texto longo nunca estoura o card. */
+h2,
+h3,
+h4,
+p,
+li,
+label {
+  overflow-wrap: anywhere;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -180,6 +180,7 @@ import { TitleCardComponent } from '@presentation/shared/title-card/title-card.c
       }
       .search label {
         flex: 1;
+        min-width: 0;
       }
       label {
         display: block;
