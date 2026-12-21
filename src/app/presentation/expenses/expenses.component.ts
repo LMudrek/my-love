@@ -1,0 +1,175 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { ExpensesFacade } from './expenses.facade';
+import { ConfirmDialogService } from '@presentation/shared/confirm-dialog/confirm-dialog.service';
+import { ExpenseCardComponent } from '@presentation/shared/expense-card/expense-card.component';
+import {
+  ExpenseItem,
+  WHO_LABELS,
+  WHO_VALUES,
+  Who,
+} from '@domain/modules/finance';
+import { isValidDate } from '@domain/modules/field';
+
+/**
+ * Gastos (F5): descrição, valor, data (padrão hoje) e de quem
+ * (Júlia/Leonardo/Casal). Sem categoria, sem fixo, sem totais/divisão.
+ */
+@Component({
+  selector: 'app-expenses',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [FormsModule, ExpenseCardComponent],
+  template: `
+    <section aria-labelledby="expenses-heading">
+      <h2 id="expenses-heading">Gastos</h2>
+
+      <form class="form" (submit)="save(); $event.preventDefault()">
+        <label>
+          Descrição
+          <input
+            type="text"
+            [(ngModel)]="title"
+            name="title"
+            placeholder="Ex.: Mercado do mês"
+            required
+          />
+        </label>
+        <div class="row">
+          <label>
+            Valor em R$
+            <input type="number" [(ngModel)]="amount" name="amount" min="0" step="0.01" required />
+          </label>
+          <label>
+            Data
+            <input type="date" [(ngModel)]="date" name="date" required />
+          </label>
+        </div>
+        <label>
+          De quem
+          <select [(ngModel)]="who" name="who">
+            @for (w of whoValues; track w) {
+              <option [value]="w">{{ whoLabels[w] }}</option>
+            }
+          </select>
+        </label>
+        <div class="form-actions">
+          <button type="submit" class="primary" [disabled]="!canSave()">
+            {{ editing() ? 'Salvar gasto' : 'Adicionar gasto' }}
+          </button>
+          @if (editing()) {
+            <button type="button" class="link" (click)="cancelEdit()">Cancelar edição</button>
+          }
+        </div>
+        @if (!canSave()) {
+          <p class="hint">{{ hint() }}</p>
+        }
+      </form>
+
+      @if (facade.sorted().length === 0) {
+        <p class="empty">Nada por aqui ainda.</p>
+      } @else {
+        <div class="cards">
+          @for (item of facade.sorted(); track item.id) {
+            <app-expense-card
+              [item]="item"
+              (edit)="startEdit(item)"
+              (remove)="remove(item)"
+            />
+          }
+        </div>
+      }
+    </section>
+  `,
+  styles: [
+    `
+      h2 { font-size: 30px; margin: 8px 0 16px; }
+      .form { display: grid; gap: 12px; background: #fffdf7; border: 1px solid #c9c0a6; border-radius: 6px; padding: 16px; margin-bottom: 16px; }
+      .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+      label { display: block; font-size: 14px; color: #3d6d99; text-align: left; }
+      input, select { display: block; width: 100%; margin-top: 4px; padding: 12px; font-family: inherit; font-size: 16px; border: 1px solid #c9c0a6; border-radius: 6px; background: #fffdf7; color: #1b3a5c; }
+      .form-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      .primary { min-height: 44px; padding: 10px 20px; border-radius: 999px; border: 1.5px solid #a9852f; background: transparent; color: #a9852f; font-family: 'EB Garamond', serif; font-style: italic; font-size: 17px; cursor: pointer; }
+      .primary:hover:not(:disabled) { background: #a9852f; color: #fffdf7; }
+      .primary:disabled { opacity: 0.5; cursor: default; }
+      .hint, .empty { color: #3d6d99; font-style: italic; }
+      .hint { font-size: 14px; margin: 0; }
+      .cards { display: grid; gap: 12px; margin-top: 12px; }
+      .link { background: none; border: none; color: #a9852f; text-decoration: underline; cursor: pointer; font: inherit; min-height: 44px; padding: 0 8px; }
+      @media (max-width: 520px) { .row { grid-template-columns: 1fr; } }
+    `,
+  ],
+})
+export class ExpensesComponent {
+  protected readonly facade = inject(ExpensesFacade);
+  private readonly confirmDialog = inject(ConfirmDialogService);
+  protected readonly whoValues = WHO_VALUES;
+  protected readonly whoLabels = WHO_LABELS;
+
+  protected readonly title = signal('');
+  protected readonly amount = signal<number | null>(null);
+  protected readonly date = signal(this.facade.today());
+  protected readonly who = signal<Who>('casal');
+  protected readonly editing = signal<ExpenseItem | null>(null);
+
+  protected readonly canSave = computed(
+    () =>
+      this.title().trim().length > 0 &&
+      this.amount() !== null &&
+      this.amount()! > 0 &&
+      isValidDate(this.date()),
+  );
+  protected readonly hint = computed(() => {
+    if (this.title().trim().length === 0) return 'Descreva o gasto para salvar.';
+    if (this.amount() === null || this.amount()! <= 0)
+      return 'Valor do gasto precisa ser maior que zero.';
+    return 'Escolha uma data válida.';
+  });
+
+  protected save(): void {
+    if (!this.canSave()) return;
+    const data = {
+      title: this.title().trim(),
+      amountBRL: this.amount() as number,
+      date: this.date(),
+      who: this.who(),
+    };
+    const editing = this.editing();
+    if (editing) this.facade.edit(editing.id, data);
+    else this.facade.add(data);
+    this.resetForm();
+  }
+
+  protected startEdit(item: ExpenseItem): void {
+    this.editing.set(item);
+    this.title.set(item.title);
+    this.amount.set(item.amountBRL);
+    this.date.set(item.date);
+    this.who.set(item.who);
+  }
+
+  protected cancelEdit(): void {
+    this.resetForm();
+  }
+
+  protected async remove(item: ExpenseItem): Promise<void> {
+    const confirmed = await this.confirmDialog.confirm(`Apagar o gasto "${item.title}"?`);
+    if (confirmed) {
+      this.facade.remove(item.id);
+      if (this.editing()?.id === item.id) this.resetForm();
+    }
+  }
+
+  private resetForm(): void {
+    this.editing.set(null);
+    this.title.set('');
+    this.amount.set(null);
+    this.date.set(this.facade.today());
+    this.who.set('casal');
+  }
+}
