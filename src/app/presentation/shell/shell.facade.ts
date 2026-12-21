@@ -23,6 +23,23 @@ export class ShellFacade {
     syncFooterText(this.mode(), this.status(), this.lastSyncAt()),
   );
 
+  /** Estado da conexão em linguagem direta, visível no topo. */
+  readonly connectionText = computed(() => {
+    if (this.mode() !== 'cloud') return 'Neste aparelho por enquanto';
+    switch (this.status()) {
+      case 'offline':
+        return 'Sem conexão · mudanças guardadas neste aparelho';
+      case 'error':
+        return 'Não consegui sincronizar · vou tentar de novo';
+      case 'syncing':
+        return 'Sincronizando com a central…';
+      default:
+        return this.lastSyncAt() === null
+          ? 'Conectado à central'
+          : 'Tudo sincronizado entre vocês';
+    }
+  });
+
   exportJson(): string {
     // Export v2 (F3): todas as coleções + tombstones (B10 — sem eles,
     // reimportar o JSON ressuscita itens apagados). O import aceita

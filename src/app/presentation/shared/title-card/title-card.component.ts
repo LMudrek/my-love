@@ -106,14 +106,14 @@ import { StarRatingComponent } from '@presentation/shared/star-rating/star-ratin
       .card {
         display: flex;
         gap: 16px;
-        background: #fffdf7;
-        border: 1px solid #c9c0a6;
+        background: var(--warm-white);
+        border: 1px solid var(--beige);
         border-radius: 6px;
         padding: 16px;
         position: relative;
       }
       .card.together {
-        border: 2px solid #a9852f;
+        border: 2px solid var(--gold-ink);
       }
       .card::before,
       .card::after {
@@ -121,7 +121,7 @@ import { StarRatingComponent } from '@presentation/shared/star-rating/star-ratin
         position: absolute;
         width: 10px;
         height: 10px;
-        border-color: #a9852f;
+        border-color: var(--gold-ink);
         border-style: solid;
       }
       .card::before {
@@ -150,7 +150,7 @@ import { StarRatingComponent } from '@presentation/shared/star-rating/star-ratin
         font-size: 22px;
       }
       .meta {
-        color: #3d6d99;
+        color: var(--blue-ink);
         margin: 0 0 8px;
         font-size: 15px;
       }
@@ -164,7 +164,7 @@ import { StarRatingComponent } from '@presentation/shared/star-rating/star-ratin
       .where {
         display: block;
         font-size: 14px;
-        color: #3d6d99;
+        color: var(--blue-ink);
         margin-bottom: 12px;
       }
       .where input,
@@ -175,10 +175,10 @@ import { StarRatingComponent } from '@presentation/shared/star-rating/star-ratin
         padding: 10px 12px;
         font-family: inherit;
         font-size: 16px;
-        border: 1px solid #c9c0a6;
+        border: 1px solid var(--beige);
         border-radius: 6px;
-        background: #fffdf7;
-        color: #1b3a5c;
+        background: var(--warm-white);
+        color: var(--navy);
       }
       .wanted {
         display: flex;
@@ -197,20 +197,20 @@ import { StarRatingComponent } from '@presentation/shared/star-rating/star-ratin
         font-size: 16px;
       }
       .want.leo {
-        border-color: #1b3a5c;
-        color: #1b3a5c;
+        border-color: var(--navy);
+        color: var(--navy);
       }
       .want.leo.on {
-        background: #1b3a5c;
-        color: #fffdf7;
+        background: var(--navy);
+        color: var(--warm-white);
       }
       .want.julia {
-        border-color: #a9852f;
-        color: #a9852f;
+        border-color: var(--gold-ink);
+        color: var(--gold-ink);
       }
       .want.julia.on {
-        background: #a9852f;
-        color: #fffdf7;
+        background: var(--gold-ink);
+        color: var(--warm-white);
       }
       .status-row {
         display: flex;
@@ -220,12 +220,12 @@ import { StarRatingComponent } from '@presentation/shared/star-rating/star-ratin
       .status-row label {
         flex: 1;
         font-size: 14px;
-        color: #3d6d99;
+        color: var(--blue-ink);
       }
       .remove {
         background: none;
         border: none;
-        color: #3d6d99;
+        color: var(--blue-ink);
         cursor: pointer;
         min-height: 44px;
         padding: 0 8px;
@@ -238,7 +238,7 @@ import { StarRatingComponent } from '@presentation/shared/star-rating/star-ratin
         gap: 16px;
         margin-top: 12px;
         padding-top: 12px;
-        border-top: 1px solid #c9c0a6;
+        border-top: 1px solid var(--beige);
       }
       .rating-label {
         font-size: 14px;

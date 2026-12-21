@@ -1,0 +1,68 @@
+import { test, expect } from '@playwright/test';
+import { createCentral } from './helpers/central';
+
+test('Primeiro acesso guia, permite pular e rever depois', async ({ page }) => {
+  await page.goto('/');
+
+  await expect(page.getByRole('heading', { name: 'Um lugar só para vocês dois' })).toBeVisible();
+  await expect(page.getByText('Digam quem está neste aparelho.')).toBeVisible();
+  await expect(page.getByText('Criem a central ou entrem com um código.')).toBeVisible();
+  await expect(page.getByText('Façam a primeira marcação juntos.')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Pular guia' }).click();
+  await expect(page.getByRole('heading', { name: 'Um lugar só para vocês dois' })).toBeHidden();
+
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Um lugar só para vocês dois' })).toBeHidden();
+  await page.getByRole('button', { name: 'Rever guia' }).click();
+  await expect(page.getByRole('heading', { name: 'Um lugar só para vocês dois' })).toBeVisible();
+});
+
+test('Criar central mostra convite e primeiro passo; sessão existente não é interrompida', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('/');
+  const code = await createCentral(page, 'leonardo');
+
+  await expect(page.getByRole('heading', { name: 'Central pronta' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Escolher um filme' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Criar um rolê' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Copiar código de convite' }).click();
+  await expect(page.getByText(`Código ${code} copiado.`)).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(code);
+
+  await page.reload();
+  await expect(page.locator('section.couple p.status')).toContainText(`código ${code}`);
+  await expect(page.getByRole('heading', { name: 'Um lugar só para vocês dois' })).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Central pronta' })).toBeHidden();
+});
+
+test('Navegação agrupa as dez seções e indica onde a pessoa está', async ({ page }) => {
+  await page.goto('/');
+  const nav = page.getByRole('navigation', { name: 'Seções da central' });
+  await expect(nav.getByText('Juntos', { exact: true })).toBeVisible();
+  await expect(nav.getByText('Vida a dois', { exact: true })).toBeVisible();
+  await expect(nav.getByText('Dinheiro', { exact: true })).toBeVisible();
+  await expect(nav.getByRole('button')).toHaveCount(10);
+
+  await nav.getByRole('button', { name: 'Gastos' }).click();
+  await expect(nav.getByRole('button', { name: 'Gastos' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await expect(page.getByRole('heading', { name: 'Gastos', exact: true })).toBeVisible();
+});
+
+test('Início vazio leva à primeira ação', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Início', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Comecem por uma escolha simples' })).toBeVisible();
+  await page.getByRole('button', { name: 'Adicionar compromisso' }).click();
+  await expect(page.getByRole('button', { name: 'Agenda', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+});

@@ -32,8 +32,8 @@ import { AgendaEvent, AGENDA_TYPE_LABELS, formatDateBR } from '@domain/modules/a
         display: flex;
         justify-content: space-between;
         gap: 12px;
-        background: #fffdf7;
-        border: 1px solid #c9c0a6;
+        background: var(--warm-white);
+        border: 1px solid var(--beige);
         border-radius: 6px;
         padding: 14px 16px;
       }
@@ -42,7 +42,7 @@ import { AgendaEvent, AGENDA_TYPE_LABELS, formatDateBR } from '@domain/modules/a
         font-size: 21px;
       }
       .meta {
-        color: #3d6d99;
+        color: var(--blue-ink);
         margin: 0;
         font-size: 15px;
       }
@@ -54,7 +54,7 @@ import { AgendaEvent, AGENDA_TYPE_LABELS, formatDateBR } from '@domain/modules/a
       .link {
         background: none;
         border: none;
-        color: #a9852f;
+        color: var(--gold-ink);
         cursor: pointer;
         min-height: 44px;
         padding: 0 8px;

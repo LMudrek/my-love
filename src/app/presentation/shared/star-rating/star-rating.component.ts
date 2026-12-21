@@ -35,14 +35,14 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
         line-height: 1;
         min-width: 44px;
         min-height: 44px;
-        color: #c9c0a6;
+        color: var(--beige);
         padding: 0;
       }
       .star.filled {
-        color: #a9852f;
+        color: var(--gold-ink);
       }
       .star:focus-visible {
-        outline: 2px solid #1b3a5c;
+        outline: 2px solid var(--navy);
         outline-offset: 2px;
         border-radius: 6px;
       }

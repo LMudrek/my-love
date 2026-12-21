@@ -54,8 +54,8 @@ import { VendorItem, VENDOR_STATUS_LABELS, vendorRemaining } from '@domain/modul
   styles: [
     `
       .card {
-        background: #fffdf7;
-        border: 1px solid #c9c0a6;
+        background: var(--warm-white);
+        border: 1px solid var(--beige);
         border-radius: 6px;
         padding: 16px;
       }
@@ -66,12 +66,12 @@ import { VendorItem, VENDOR_STATUS_LABELS, vendorRemaining } from '@domain/modul
       .meta,
       .money,
       .notes {
-        color: #3d6d99;
+        color: var(--blue-ink);
         margin: 0 0 8px;
         font-size: 15px;
       }
       .money {
-        color: #1b3a5c;
+        color: var(--navy);
       }
       .overdue {
         color: #8c3b2e;
@@ -87,9 +87,9 @@ import { VendorItem, VENDOR_STATUS_LABELS, vendorRemaining } from '@domain/modul
         min-height: 44px;
         padding: 8px 16px;
         border-radius: 999px;
-        border: 1.5px solid #a9852f;
+        border: 1.5px solid var(--gold-ink);
         background: transparent;
-        color: #a9852f;
+        color: var(--gold-ink);
         font-family: 'EB Garamond', serif;
         font-style: italic;
         font-size: 16px;
@@ -98,7 +98,7 @@ import { VendorItem, VENDOR_STATUS_LABELS, vendorRemaining } from '@domain/modul
       .link {
         background: none;
         border: none;
-        color: #a9852f;
+        color: var(--gold-ink);
         cursor: pointer;
         min-height: 44px;
         padding: 0 8px;

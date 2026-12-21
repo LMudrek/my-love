@@ -13,7 +13,7 @@ export async function createCentral(
   page: Page,
   person: PersonId = 'leonardo',
 ): Promise<string> {
-  await page.getByLabel('Quem é você aqui?').selectOption(person);
+  await page.getByLabel(person === 'julia' ? 'Júlia' : 'Leonardo', { exact: true }).check();
   await page.getByRole('button', { name: 'Criar nossa central' }).click();
   const status = page.locator('section.couple p.status');
   await expect(status).toContainText('Conectado à central');
@@ -33,7 +33,8 @@ export async function joinCentral(
   code: string,
   person: PersonId = 'julia',
 ): Promise<void> {
-  await page.getByLabel('Quem é você aqui?').selectOption(person);
+  await page.getByLabel(person === 'julia' ? 'Júlia' : 'Leonardo', { exact: true }).check();
+  await page.getByRole('button', { name: 'Já tenho um código' }).click();
   await page.getByLabel('Código de convite').fill(code);
   await page.getByRole('button', { name: 'Entrar com código' }).click();
   await expect(page.locator('section.couple p.status')).toContainText('Conectado à central');
