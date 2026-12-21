@@ -13,7 +13,10 @@
     "test:karma": "ng test",
     "test:e2e": "node test/e2e/check-browser.mjs && npx playwright test",
     "test:compile": "npx tsc -p tsconfig.tests.json && npx tsc --noEmit -p tsconfig.e2e.json",
-    "test:synthetic": "node test/synthetic/check-production.mjs"
+    "test:synthetic": "node test/synthetic/check-production.mjs",
+    "lint": "eslint . && stylelint \"src/**/*.css\" && node scripts/lint/check-workflows.mjs && node scripts/lint/check-secrets.mjs && prettier --check eslint.config.mjs stylelint.config.mjs \"scripts/**/*.mjs\"",
+    "lint:fix": "eslint . --fix && prettier --write eslint.config.mjs stylelint.config.mjs \"scripts/**/*.mjs\"",
+    "format:check": "prettier --check eslint.config.mjs stylelint.config.mjs \"scripts/**/*.mjs\""
   },
   "prettier": {
     "printWidth": 100,
@@ -49,12 +52,19 @@
     "@angular/compiler-cli": "^20.3.0",
     "@playwright/test": "1.65.2",
     "@types/jasmine": "~5.1.0",
+    "angular-eslint": "^20.7.0",
+    "eslint": "^9.39.5",
     "jasmine-core": "~5.9.0",
     "karma": "~6.4.0",
     "karma-chrome-launcher": "~3.2.0",
     "karma-coverage": "~2.2.0",
     "karma-jasmine": "~5.1.0",
     "karma-jasmine-html-reporter": "~2.1.0",
-    "typescript": "~5.9.2"
+    "prettier": "^3.10.3",
+    "stylelint": "^16.26.1",
+    "stylelint-config-standard": "^36.0.1",
+    "typescript": "~5.9.2",
+    "typescript-eslint": "^8.76.0",
+    "yaml": "^2.9.1"
   }
 }

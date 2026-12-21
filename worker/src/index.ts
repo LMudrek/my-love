@@ -528,7 +528,7 @@ export default {
         return withCors(json(merged), req);
       }
       return withCors(json({ error: 'não encontrado' }, 404), req);
-    } catch (err) {
+    } catch {
       return withCors(json({ error: 'erro interno' }, 500), req);
     }
   },

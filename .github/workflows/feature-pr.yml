@@ -55,6 +55,12 @@ jobs:
       - name: Auditar dependências (npm audit, High+)
         run: npm audit --audit-level=high
 
+      # Fase 0 de lints (T1): ESLint Angular/TS + fronteiras, Stylelint,
+      # workflows, segredos e Prettier (escopo controlado). Warnings de
+      # baseline (OnPush/confirm) não barram; error barra.
+      - name: Lint (npm run lint)
+        run: npm run lint
+
       - name: Build de produção
         run: npm run build
 
@@ -69,7 +75,7 @@ jobs:
       - name: Como reproduzir a falha localmente
         if: failure()
         run: |
-          echo "::error::CI falhou. Reproduza localmente com: npm install && npm run build && npx tsc --noEmit -p tsconfig.app.json && npx tsc --noEmit -p tsconfig.tests.json && npx tsc --noEmit -p worker/tsconfig.json && npm test"
+          echo "::error::CI falhou. Reproduza localmente com: npm install && npm run lint && npm run build && npx tsc --noEmit -p tsconfig.app.json && npx tsc --noEmit -p tsconfig.tests.json && npx tsc --noEmit -p worker/tsconfig.json && npm test"
           echo "O passo que falhou está acima, com o nome dele no log."
           echo "Se falhou só o teste de contrato, pode ser o Worker live fora do ar — confira GET /api/health antes de culpar o código."
 
