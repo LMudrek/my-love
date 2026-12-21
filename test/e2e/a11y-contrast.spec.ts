@@ -112,7 +112,7 @@ test('Contraste mínimo do texto', async ({ page }) => {
     { name: 'título da página (h1)', locator: page.locator('header.hero h1') },
     { name: 'pessoa Júlia no cabeçalho', locator: page.locator('.person.julia') },
     { name: 'pessoa Leonardo no cabeçalho', locator: page.locator('.person.leo') },
-    { name: 'aba inativa', locator: page.locator('.tabs button:not(.active)') },
+    { name: 'aba inativa', locator: page.locator('.tabs button:not(.active)').first() },
     { name: 'aba ativa', locator: page.locator('.tabs button.active') },
     { name: 'rodapé (texto 12 px, opacidade 0,7)', locator: page.locator('footer p') },
     { name: 'link Exportar meus dados', locator: page.locator('footer button.link').first() },

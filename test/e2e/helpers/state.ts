@@ -76,12 +76,65 @@ export function makeRole(overrides: SeedRole): Record<string, unknown> {
   };
 }
 
-/** Semeia títulos e rolês no localStorage (chave do StoreService). */
+export function makeAgenda(overrides: Record<string, unknown>): Record<string, unknown> {
+  const now = Date.now();
+  return {
+    id: nextId(),
+    title: 'Compromisso',
+    date: '2026-12-24',
+    time: null,
+    type: 'compromisso',
+    createdAt: now,
+    updatedAt: now,
+    fieldAt: { title: now, date: now, time: now, type: now },
+    ...overrides,
+  };
+}
+
+export function makeVendor(overrides: Record<string, unknown>): Record<string, unknown> {
+  const now = Date.now();
+  return {
+    id: nextId(),
+    name: 'Fornecedor',
+    service: '',
+    contact: '',
+    totalBRL: null,
+    paidBRL: null,
+    dueDate: null,
+    notes: '',
+    status: 'cotando',
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+/** Semeia o estado local no localStorage (chave do StoreService). */
 export async function seedState(
   page: Page,
-  state: { titles?: Record<string, unknown>[]; roles?: Record<string, unknown>[] },
+  state: {
+    titles?: Record<string, unknown>[];
+    roles?: Record<string, unknown>[];
+    agenda?: Record<string, unknown>[];
+    wedding?: Record<string, unknown>[];
+    vendors?: Record<string, unknown>[];
+    trips?: Record<string, unknown>[];
+    wishes?: Record<string, unknown>[];
+  },
 ): Promise<void> {
-  const stored = { titles: state.titles ?? [], roles: state.roles ?? [], deleted: [] };
+  const stored = {
+    titles: state.titles ?? [],
+    roles: state.roles ?? [],
+    agenda: state.agenda ?? [],
+    wedding: state.wedding ?? [],
+    vendors: state.vendors ?? [],
+    trips: state.trips ?? [],
+    incomes: [],
+    expenses: [],
+    wishes: state.wishes ?? [],
+    market: [],
+    deleted: [],
+  };
   await page.addInitScript((s) => {
     // Só semeia se ainda não há estado: addInitScript roda em todo
     // reload, e reaplicar o seed apagava o que o teste fez (ex.: as

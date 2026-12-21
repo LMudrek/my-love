@@ -22,7 +22,21 @@ import {
   importData,
   replaceAll as replaceAllUseCase,
 } from '@application/data/data-use-cases';
+import {
+  addAgenda as addAgendaUseCase,
+  editAgenda as editAgendaUseCase,
+  removeAgenda as removeAgendaUseCase,
+} from '@application/modules/agenda-use-cases';
+import {
+  addVendor as addVendorUseCase,
+  advanceVendorStatus as advanceVendorStatusUseCase,
+  editVendor as editVendorUseCase,
+  removeVendor as removeVendorUseCase,
+  setWeddingDate as setWeddingDateUseCase,
+} from '@application/modules/wedding-use-cases';
 import { loadExamples as loadExamplesUseCase } from '@application/seed/load-examples';
+import { AgendaItem, NewAgenda } from '@domain/modules/agenda';
+import { NewVendor, VendorItem } from '@domain/modules/wedding';
 import { deriveRoleLists, deriveTitleLists } from '@domain/catalog/matching';
 import { PersonId } from '@domain/catalog/person';
 import { RoleItem, RoleStatus } from '@domain/catalog/role';
@@ -118,6 +132,40 @@ export class StoreService {
 
   removeRole(id: string): void {
     removeRoleUseCase(this.deps, id);
+  }
+
+  // ---- Agenda ----
+  addAgenda(data: NewAgenda): AgendaItem {
+    return addAgendaUseCase(this.deps, data);
+  }
+
+  editAgenda(id: string, data: NewAgenda): void {
+    editAgendaUseCase(this.deps, id, data);
+  }
+
+  removeAgenda(id: string): void {
+    removeAgendaUseCase(this.deps, id);
+  }
+
+  // ---- Casamento ----
+  setWeddingDate(date: string): void {
+    setWeddingDateUseCase(this.deps, date);
+  }
+
+  addVendor(data: NewVendor): VendorItem {
+    return addVendorUseCase(this.deps, data);
+  }
+
+  editVendor(id: string, data: NewVendor): void {
+    editVendorUseCase(this.deps, id, data);
+  }
+
+  advanceVendorStatus(id: string): void {
+    advanceVendorStatusUseCase(this.deps, id);
+  }
+
+  removeVendor(id: string): void {
+    removeVendorUseCase(this.deps, id);
   }
 
   // ---- Sincronização / migração ----
