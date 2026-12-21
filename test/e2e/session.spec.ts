@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { createCentral } from './helpers/central';
 import { cardIn, listGroup } from './helpers/lists';
 import { makeTitle, seedSession, seedState } from './helpers/state';
+import { openTab } from './helpers/navigation';
 
 test('Sessão expirada pede para entrar de novo', async ({ page }) => {
   await seedState(page, {
@@ -24,6 +25,7 @@ test('Sessão expirada pede para entrar de novo', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Entrar com código' })).toBeVisible();
 
   // Os dados locais continuam no aparelho.
+  await openTab(page, 'Filmes e séries');
   await expect(cardIn(listGroup(page, 'Só o Leo quer'), 'Duna 2')).toBeVisible();
 });
 

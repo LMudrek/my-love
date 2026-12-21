@@ -130,7 +130,7 @@ test('Contraste mínimo do texto', async ({ page }) => {
   ];
   const results = await measure(titlesTab);
 
-  await page.getByRole('button', { name: 'Rolês' }).click();
+  await page.getByRole('button', { name: 'Rolês', exact: true }).click();
   await page.getByLabel('O que vamos fazer?').fill('X');
   const rolesTab: Sample[] = [
     { name: 'título de grupo (h3, rolês)', locator: page.locator('.list-group h3').first() },

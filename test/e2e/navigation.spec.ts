@@ -20,8 +20,8 @@ test('Troca de abas preserva os dados', async ({ page }) => {
   await openTab(page, 'Filmes e séries');
   await expect(cardIn(listGroup(page, 'Só o Leo quer'), 'Duna 2')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Rolês' }).click();
-  await expect(page.getByRole('button', { name: 'Rolês' })).toHaveAttribute('aria-current', 'page');
+  await page.getByRole('button', { name: 'Rolês', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Rolês', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(cardIn(listGroup(page, 'Só a Júlia quer'), 'Jantar italiano')).toBeVisible();
 
   await page.getByRole('button', { name: 'Filmes e séries', exact: true }).click();
@@ -34,7 +34,7 @@ test('Troca de abas preserva os dados', async ({ page }) => {
 
 test('Recarregar volta para o Início e Ver com exemplos preenche', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Rolês' }).click();
+  await page.getByRole('button', { name: 'Rolês', exact: true }).click();
   await page.reload();
   // Recarregar sempre volta para o Início (decisão de 21/12/2026).
   await expect(page.getByRole('button', { name: 'Início', exact: true })).toHaveAttribute(
@@ -52,7 +52,7 @@ test('Recarregar volta para o Início e Ver com exemplos preenche', async ({ pag
     cardIn(listGroup(page, 'Só o Leo quer'), 'Exemplo: um filme só do Leo'),
   ).toBeVisible();
 
-  await page.getByRole('button', { name: 'Rolês' }).click();
+  await page.getByRole('button', { name: 'Rolês', exact: true }).click();
   await expect(
     cardIn(listGroup(page, 'Ir juntos'), 'Exemplo: jantar no nosso lugar favorito'),
   ).toBeVisible();
@@ -69,7 +69,7 @@ test('Listas vazias mostram textos de vazio', async ({ page }) => {
   ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Ver com exemplos' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Rolês' }).click();
+  await page.getByRole('button', { name: 'Rolês', exact: true }).click();
   await expect(page.getByText('Nenhum rolê ainda', { exact: true })).toBeVisible();
   await expect(page.getByText('Nada sem marcação por aqui.')).toBeVisible();
   await expect(

@@ -20,7 +20,7 @@ test('Botões de formulário desabilitados sem os campos', async ({ page }) => {
   await expect(page.getByText(/São 8 letras ou números/)).toBeVisible();
 
   // Rolê sem título: botão desabilitado + motivo visível (T19).
-  await page.getByRole('button', { name: 'Rolês' }).click();
+  await page.getByRole('button', { name: 'Rolês', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Adicionar rolê' })).toBeDisabled();
   await expect(page.getByText('Dê um nome ao rolê para adicionar.')).toBeVisible();
 

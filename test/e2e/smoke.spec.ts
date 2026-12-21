@@ -10,5 +10,5 @@ test('abre a home e vê "Vamos fazer juntos" e as abas', async ({ page }) => {
   );
   await expect(page.getByRole('heading', { name: 'Olá, Júlia & Leo' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Filmes e séries', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Rolês' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Rolês', exact: true })).toBeVisible();
 });

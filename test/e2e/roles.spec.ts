@@ -4,7 +4,7 @@ import { makeRole, seedState } from './helpers/state';
 
 test('Criar rolê completo', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Rolês' }).click();
+  await page.getByRole('button', { name: 'Rolês', exact: true }).click();
 
   await page.getByLabel('O que vamos fazer?').fill('Jantar italiano');
   await page.getByLabel('Tipo').selectOption('jantar');
@@ -31,7 +31,7 @@ test('Criar rolê completo', async ({ page }) => {
 test('Marcar rolê pelos dois vai para Ir juntos', async ({ page }) => {
   await seedState(page, { roles: [makeRole({ title: 'Jantar italiano', type: 'jantar' })] });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Rolês' }).click();
+  await page.getByRole('button', { name: 'Rolês', exact: true }).click();
 
   await cardIn(listGroup(page, 'Ainda sem marcação'), 'Jantar italiano')
     .getByRole('button', { name: 'Leo quer ir' })

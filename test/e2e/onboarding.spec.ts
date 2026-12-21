@@ -32,8 +32,13 @@ test('Criar central mostra convite e primeiro passo; sessão existente não é i
   const code = await createCentral(page, 'leonardo');
 
   await expect(page.getByRole('heading', { name: 'Central pronta' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Escolher um filme' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Criar um rolê' })).toBeVisible();
+  // Escopo na central: o Início também oferece a mesma primeira ação.
+  await expect(
+    page.locator('section.couple').getByRole('button', { name: 'Escolher um filme' }),
+  ).toBeVisible();
+  await expect(
+    page.locator('section.couple').getByRole('button', { name: 'Criar um rolê' }),
+  ).toBeVisible();
 
   await page.getByRole('button', { name: 'Copiar código de convite' }).click();
   await expect(page.getByText(`Código ${code} copiado.`)).toBeVisible();
