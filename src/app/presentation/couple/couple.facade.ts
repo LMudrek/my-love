@@ -1,4 +1,4 @@
-import { inject, Injectable } from '@angular/core';
+import { computed, inject, Injectable } from '@angular/core';
 import { StoreService } from '../../core/services/store.service';
 import { SyncService } from '../../core/services/sync.service';
 import { PersonId } from '../../domain/catalog/person';
@@ -19,6 +19,20 @@ export class CoupleFacade {
   readonly status = this.sync.status;
   readonly session = this.sync.session;
   readonly sessionExpired = this.sync.sessionExpired;
+
+  /** Estado da conexão em texto, para a linha de status (T18). */
+  readonly statusText = computed(() => {
+    switch (this.status()) {
+      case 'offline':
+        return 'sem conexão — guardando local';
+      case 'error':
+        return 'erro de sincronização — tentando de novo';
+      case 'syncing':
+        return 'sincronizando…';
+      default:
+        return 'sincronizado';
+    }
+  });
 
   create(person: PersonId): Promise<string> {
     return this.sync.createCouple(person);

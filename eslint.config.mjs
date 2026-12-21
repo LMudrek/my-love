@@ -7,10 +7,10 @@
 //   arquitetura, `any` novo, imports proibidos, regras recomendadas
 //   Angular/TS, acessibilidade de template que já passa.
 // - WARNING (baseline registrada, com plano): o que exige refatoração
-//   maior já planejada — OnPush nos 7 componentes (T18, Fase 2 da
-//   evolução hexagonal) e `confirm()` nativo (T19). Warning não barra o
-//   CI hoje; vira error na fase que corrige. Nada é desligado em
-//   silêncio: cada exceção tem comentário com o motivo e o destino.
+//   maior já planejada — `confirm()` nativo (T19). Warning não barra o
+//   CI hoje; vira error na fase que corrige. (OnPush virou error na
+//   T18/F2.) Nada é desligado em silêncio: cada exceção tem comentário
+//   com o motivo e o destino.
 import angular from 'angular-eslint';
 import tseslint from 'typescript-eslint';
 
@@ -82,9 +82,8 @@ export default tseslint.config(
         { type: 'element', prefix: 'app', style: 'kebab-case' },
       ],
       '@angular-eslint/prefer-standalone': 'error',
-      // Baseline: nenhum componente usa OnPush hoje. Warning até a T18
-      // (Fase 2 hexagonal), quando vira error.
-      '@angular-eslint/prefer-on-push-component-change-detection': 'warn',
+      // T18/F2: os 7 componentes usam OnPush — baseline encerrada.
+      '@angular-eslint/prefer-on-push-component-change-detection': 'error',
       // Baseline: 3 confirm() nativos (App, Couple ×2). Warning até a
       // T19 trocar pelo diálogo próprio, quando vira error.
       'no-alert': 'warn',

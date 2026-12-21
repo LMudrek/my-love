@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { TitleKind, TitleSearchResult } from '../../domain/catalog/title';
 import { TitlesFacade } from '../../presentation/titles/titles.facade';
@@ -12,6 +12,7 @@ import { TitleCardComponent } from '../../shared/title-card/title-card.component
  */
 @Component({
   selector: 'app-titles',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule, TitleCardComponent],
   template: `
     <section aria-labelledby="titles-heading">
@@ -33,7 +34,7 @@ import { TitleCardComponent } from '../../shared/title-card/title-card.component
             autocomplete="off"
           />
         </label>
-        <button type="submit" class="primary" [disabled]="loading() || query().trim().length < 2">
+        <button type="submit" class="primary" [disabled]="loading() || !canSearch()">
           {{ loading() ? 'Buscando…' : 'Buscar' }}
         </button>
       </form>
@@ -104,13 +105,13 @@ import { TitleCardComponent } from '../../shared/title-card/title-card.component
               placeholder="Ex.: Netflix"
             />
           </label>
-          <button type="submit" class="primary" [disabled]="!manualTitle().trim()">
+          <button type="submit" class="primary" [disabled]="!canAddManual()">
             Adicionar à lista
           </button>
         </form>
       </details>
 
-      @for (group of groups(); track group.key) {
+      @for (group of facade.groups(); track group.key) {
         <section class="list-group">
           <h3>{{ group.label }}</h3>
           @if (group.items.length === 0) {
@@ -118,7 +119,14 @@ import { TitleCardComponent } from '../../shared/title-card/title-card.component
           } @else {
             <div class="cards">
               @for (item of group.items; track item.id) {
-                <app-title-card [item]="item" />
+                <app-title-card
+                  [item]="item"
+                  (toggleWanted)="facade.toggleWanted(item.id, $event)"
+                  (statusChange)="facade.setStatus(item.id, $event)"
+                  (ratingChange)="facade.setRating(item.id, $event.person, $event.stars)"
+                  (whereToWatchChange)="facade.setWhereToWatch(item.id, $event)"
+                  (remove)="facade.remove(item.id)"
+                />
               }
             </div>
           }
@@ -330,47 +338,8 @@ export class TitlesComponent {
   protected readonly manualYear = signal<number | undefined>(undefined);
   protected readonly manualWhere = signal('');
 
-  protected groups = () => {
-    const lists = this.facade.lists();
-    return [
-      {
-        key: 'unmarked',
-        label: 'Ainda sem marcação',
-        items: lists.unmarked,
-        empty: 'Nada sem marcação por aqui.',
-      },
-      {
-        key: 'together',
-        label: 'Ver juntos',
-        items: lists.together,
-        empty: 'Quando os dois marcarem o mesmo título, ele aparece aqui.',
-      },
-      {
-        key: 'leo',
-        label: 'Só o Leo quer',
-        items: lists.onlyLeonardo,
-        empty: 'Nada só do Leo por aqui.',
-      },
-      {
-        key: 'julia',
-        label: 'Só a Júlia quer',
-        items: lists.onlyJulia,
-        empty: 'Nada só da Júlia por aqui.',
-      },
-      {
-        key: 'watching',
-        label: 'Assistindo',
-        items: lists.watching,
-        empty: 'Nada em andamento.',
-      },
-      {
-        key: 'watched',
-        label: 'Já vimos',
-        items: lists.watched,
-        empty: 'Nada assistido ainda — e as notas de 1 a 5 aparecem aqui.',
-      },
-    ];
-  };
+  protected readonly canSearch = computed(() => this.query().trim().length >= 2);
+  protected readonly canAddManual = computed(() => this.manualTitle().trim().length > 0);
 
   protected search(): void {
     const q = this.query().trim();

@@ -1,8 +1,9 @@
-import { Component, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 
 /** Nota de 1 a 5 estrelas. Botões de 44px, com rótulo para leitor de tela. */
 @Component({
   selector: 'app-star-rating',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="stars" role="radiogroup" [attr.aria-label]="label()">
       @for (star of [1, 2, 3, 4, 5]; track star) {

@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { ShellFacade } from './presentation/shell/shell.facade';
 import { CoupleComponent } from './features/couple/couple.component';
 import { RolesComponent } from './features/roles/roles.component';
@@ -9,6 +9,7 @@ type Tab = 'titles' | 'roles';
 /** Central do Casal — MVP 1: Vamos fazer juntos. Sem conta, sem senha. */
 @Component({
   selector: 'app-root',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [TitlesComponent, RolesComponent, CoupleComponent],
   template: `
     <div class="awning" aria-hidden="true"></div>
@@ -53,7 +54,7 @@ type Tab = 'titles' | 'roles';
     <footer>
       <p>
         Feito com o tempo, juntos ·
-        {{ shell.syncFooterText(shell.mode(), shell.status(), shell.lastSyncAt()) }}
+        {{ shell.footerText() }}
       </p>
       <button type="button" class="link" (click)="exportData()">Exportar meus dados</button>
       <button type="button" class="link danger" (click)="clear()">Apagar tudo</button>

@@ -1,4 +1,4 @@
-import { inject, Injectable } from '@angular/core';
+import { computed, inject, Injectable } from '@angular/core';
 import { StoreService } from '../../core/services/store.service';
 import { SyncService } from '../../core/services/sync.service';
 import { syncFooterText } from '../../domain/sync/sync-decision';
@@ -17,7 +17,11 @@ export class ShellFacade {
   readonly mode = this.sync.mode;
   readonly status = this.sync.status;
   readonly lastSyncAt = this.sync.lastSyncAt;
-  readonly syncFooterText = syncFooterText;
+
+  /** Texto do rodapé (T18: computed, não chamada de método no template). */
+  readonly footerText = computed(() =>
+    syncFooterText(this.mode(), this.status(), this.lastSyncAt()),
+  );
 
   exportJson(): string {
     // Inclui os tombstones (B10): sem eles, reimportar o JSON ressuscita

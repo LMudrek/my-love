@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { PersonId } from '../../domain/catalog/person';
 import { isValidInviteCode, normalizeInviteCode } from '../../domain/couple/invite-code';
@@ -13,6 +13,7 @@ import { CoupleFacade } from '../../presentation/couple/couple.facade';
  */
 @Component({
   selector: 'app-couple',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule],
   template: `
     @if (facade.enabled) {
@@ -22,7 +23,7 @@ import { CoupleFacade } from '../../presentation/couple/couple.facade';
         @if (facade.mode() === 'cloud' && facade.session()) {
           <p class="status">
             Conectado à central · código <strong>{{ facade.session()!.code }}</strong>
-            · {{ facade.status() === 'offline' ? 'sem conexão — guardando local' : facade.status() === 'error' ? 'erro de sincronização — tentando de novo' : facade.status() === 'syncing' ? 'sincronizando…' : 'sincronizado' }}
+            · {{ facade.statusText() }}
           </p>
           <p class="hint">Compartilhe o código com o outro — só vocês dois veem esta central.</p>
           <div class="row">
@@ -189,9 +190,9 @@ export class CoupleComponent {
   protected readonly imported = signal('');
   protected readonly regenerated = signal('');
 
-  protected codeValid(): boolean {
-    return isValidInviteCode(normalizeInviteCode(this.code()));
-  }
+  protected readonly codeValid = computed(() =>
+    isValidInviteCode(normalizeInviteCode(this.code())),
+  );
 
   protected async create(): Promise<void> {
     this.busy.set(true);
