@@ -232,7 +232,11 @@ async function layoutProblems(page: Page): Promise<string[]> {
         ? el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
         : getComputedStyle(el).visibility !== 'hidden';
     };
-    const controls = [...document.querySelectorAll<HTMLElement>('button, summary, a')].filter(
+    // Diálogo modal cobre a página por desenho: com alertdialog
+    // aberto, sobreposição só conta entre controles dele.
+    const dialog = document.querySelector<HTMLElement>('[role="alertdialog"]');
+    const scope = dialog && visible(dialog) ? dialog : document;
+    const controls = [...scope.querySelectorAll<HTMLElement>('button, summary, a')].filter(
       (el) => !el.classList.contains('skip-link') && visible(el),
     );
     for (const el of controls) {
