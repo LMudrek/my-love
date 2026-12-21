@@ -73,7 +73,7 @@ async function checkOnce(browser, attempt) {
     if (!guideVisible) problems.push('guia de primeiro acesso não visível para usuário novo');
     for (const name of ['Início', 'Filmes e séries', 'Rolês', 'Agenda', 'Casamento', 'Viagens', 'Desejos', 'Mercado', 'Renda', 'Gastos']) {
       const visible = await page
-        .getByRole('button', { name })
+        .getByRole('button', { name, exact: true })
         .isVisible()
         .catch(() => false);
       if (!visible) problems.push(`botão "${name}" não visível`);
