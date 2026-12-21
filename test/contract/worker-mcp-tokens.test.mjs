@@ -157,7 +157,7 @@ describe('contrato endurecimento MCP', { skip: SKIP }, () => {
       { confirmado: true },
       { token: escrita.token },
     );
-    assert.match(toolErrorText(codeDenied), /não está disponível para token MCP/);
+    assert.match(toolErrorText(codeDenied), /member-only/);
     // Escrita implica leitura.
     const list = structured(
       await callTool('colecao_listar', { collection: 'market' }, { token: escrita.token }),
