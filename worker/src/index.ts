@@ -324,6 +324,17 @@ async function readState(db: D1Database, coupleId: string): Promise<SyncState> {
     }
   }
   state.deleted = deletedRows.results;
+  // Ordem determinística (F6): sem ORDER BY o SQLite devolve na ordem
+  // que quiser (na prática, por updated_at via índice) e a lista
+  // embaralhava entre aparelhos após PUT/GET. Ordenar por
+  // (createdAt, id) aqui faz os dois aparelhos lerem a mesma ordem —
+  // é o critério do teste de contrato "ordem estável".
+  const byCreation = (a: SyncItem, b: SyncItem): number =>
+    a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  for (const key of COLLECTION_KEYS) state[key].sort(byCreation);
+  state.deleted.sort(
+    (a, b) => a.deletedAt - b.deletedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
   return state;
 }
 

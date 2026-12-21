@@ -101,6 +101,7 @@ async function checkOnce(browser, attempt) {
     // uma — layout quebrado numa aba nova também reprova o sintético.
     for (const [tab, heading, file] of [
       ['Início', 'Olá, Júlia & Leo', 'inicio.png'],
+      ['Rolês', 'Rolês', 'roles.png'],
       ['Agenda', 'Agenda', 'agenda.png'],
       ['Casamento', 'Casamento', 'casamento.png'],
       ['Viagens', 'Viagens', 'viagens.png'],
@@ -121,6 +122,33 @@ async function checkOnce(browser, attempt) {
       await page.screenshot({ path: path.join(OUT_DIR, file) });
     }
     if (cspErrors.length) problems.push(`violações de CSP nas abas: ${cspErrors.join(' | ')}`);
+
+    // Viewport mobile (F6): o casal usa no celular — layout/CSP também
+    // precisam valer em 390px. Só leitura, mesmas assertivas de heading.
+    const mobile = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    try {
+      mobile.on('console', (msg) => {
+        if (/content security policy|refused to apply/i.test(msg.text()))
+          problems.push(`mobile: violação de CSP: ${msg.text()}`);
+      });
+      mobile.on('pageerror', (err) => problems.push(`mobile: pageerror: ${err.message}`));
+      await mobile.goto(URL_ALVO, { waitUntil: 'load', timeout: 30_000 });
+      await mobile
+        .getByRole('heading', { name: 'Vamos fazer juntos' })
+        .waitFor({ state: 'visible', timeout: 15_000 })
+        .catch(() => problems.push('mobile: heading "Vamos fazer juntos" não ficou visível'));
+      await mobile.screenshot({ path: path.join(OUT_DIR, 'filmes-mobile.png') });
+      await mobile.getByRole('button', { name: 'Início', exact: true }).click();
+      const inicioOk = await mobile
+        .getByRole('heading', { name: 'Olá, Júlia & Leo', exact: true })
+        .waitFor({ state: 'visible', timeout: 10_000 })
+        .then(() => true)
+        .catch(() => false);
+      if (!inicioOk) problems.push('mobile: aba "Início": heading não visível após navegar');
+      await mobile.screenshot({ path: path.join(OUT_DIR, 'inicio-mobile.png') });
+    } finally {
+      await mobile.close().catch(() => {});
+    }
   } catch (err) {
     problems.push(`exceção: ${err.message}`);
   } finally {
