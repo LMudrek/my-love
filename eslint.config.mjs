@@ -6,11 +6,9 @@
 // - ERROR: o que já está limpo hoje e não pode regredir — fronteiras de
 //   arquitetura, `any` novo, imports proibidos, regras recomendadas
 //   Angular/TS, acessibilidade de template que já passa.
-// - WARNING (baseline registrada, com plano): o que exige refatoração
-//   maior já planejada — `confirm()` nativo (T19). Warning não barra o
-//   CI hoje; vira error na fase que corrige. (OnPush virou error na
-//   T18/F2.) Nada é desligado em silêncio: cada exceção tem comentário
-//   com o motivo e o destino.
+// - WARNING: só `no-console` (error/warn permitidos). As baselines da
+//   Fase 0 encerraram na F2: OnPush virou error na T18 e `confirm()`
+//   nativo virou error na T19 (diálogo próprio).
 import angular from 'angular-eslint';
 import tseslint from 'typescript-eslint';
 
@@ -34,7 +32,6 @@ const nodeGlobals = {
   localStorage: 'readonly',
   document: 'readonly',
   window: 'readonly',
-  confirm: 'readonly',
   FileReader: 'readonly',
   Blob: 'readonly',
   structuredClone: 'readonly',
@@ -84,9 +81,9 @@ export default tseslint.config(
       '@angular-eslint/prefer-standalone': 'error',
       // T18/F2: os 7 componentes usam OnPush — baseline encerrada.
       '@angular-eslint/prefer-on-push-component-change-detection': 'error',
-      // Baseline: 3 confirm() nativos (App, Couple ×2). Warning até a
-      // T19 trocar pelo diálogo próprio, quando vira error.
-      'no-alert': 'warn',
+      // T19/F2: diálogo próprio no lugar dos 3 confirm() — baseline
+      // encerrada, alert/confirm nativos são erro.
+      'no-alert': 'error',
       'no-console': ['warn', { allow: ['error', 'warn'] }],
       // O front não importa Worker nem testes.
       'no-restricted-imports': [
@@ -110,7 +107,7 @@ export default tseslint.config(
     },
   },
 
-  // ---- Fronteiras hexagonais (preparadas; apertam nas fases seguintes) ----
+  // ---- Fronteiras hexagonais (F2 completa: core/features/shared mortos) ----
   // domain/: puro — zero Angular/rxjs/DOM/fetch/storage, só domínio.
   {
     files: ['src/app/domain/**/*.ts'],
@@ -125,11 +122,11 @@ export default tseslint.config(
                 'rxjs',
                 'rxjs/*',
                 '**/infrastructure/**',
+                '@infrastructure/**',
                 '**/application/**',
+                '@application/**',
                 '**/presentation/**',
-                '**/core/**',
-                '**/features/**',
-                '**/shared/**',
+                '@presentation/**',
               ],
               message: 'Domínio puro: não importa Angular, rxjs nem camadas externas.',
             },
@@ -158,10 +155,9 @@ export default tseslint.config(
               group: [
                 '@angular/*',
                 '**/infrastructure/**',
+                '@infrastructure/**',
                 '**/presentation/**',
-                '**/core/**',
-                '**/features/**',
-                '**/shared/**',
+                '@presentation/**',
               ],
               message: 'Aplicação depende só de domínio/portas.',
             },
@@ -170,13 +166,34 @@ export default tseslint.config(
       ],
     },
   },
-  // presentation/ (facades) + estrutura atual (features/, shared/, app.ts):
-  // UI nunca importa adaptador direto — passa por facade/caso de uso.
+  // presentation/ + app.ts: UI nunca importa adaptador direto — passa
+  // por facade/caso de uso; adaptador só no composition root
+  // (app.config.ts, fora desta regra de propósito).
+  {
+    files: ['src/app/presentation/**/*.ts', 'src/app/app.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['**/infrastructure/**', '@infrastructure/**', '**/worker/**', '**/test/**'],
+              message: 'Apresentação não importa infraestrutura direto.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  // Componentes falam só com facades (T16): importar a casca de
+  // estado/sync (presentation/state) direto é erro. Facades e o
+  // próprio state/ são a ponte.
   {
     files: [
-      'src/app/presentation/**/*.ts',
-      'src/app/features/**/*.ts',
-      'src/app/shared/**/*.ts',
+      'src/app/presentation/titles/*.component.ts',
+      'src/app/presentation/roles/*.component.ts',
+      'src/app/presentation/couple/*.component.ts',
+      'src/app/presentation/shared/**/*.ts',
       'src/app/app.ts',
     ],
     rules: {
@@ -185,30 +202,11 @@ export default tseslint.config(
         {
           patterns: [
             {
-              group: ['**/infrastructure/**', '**/worker/**', '**/test/**'],
-              message: 'Apresentação não importa infraestrutura direto.',
-            },
-          ],
-        },
-      ],
-    },
-  },
-  // Componentes (features/, shared/, app.ts) falam só com facades (T16):
-  // importar a casca de estado/sync direto é erro. As facades em
-  // presentation/ são a única ponte até a T21 aposentar o core/.
-  {
-    files: ['src/app/features/**/*.ts', 'src/app/shared/**/*.ts', 'src/app/app.ts'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            {
-              group: ['**/infrastructure/**', '**/worker/**', '**/test/**'],
+              group: ['**/infrastructure/**', '@infrastructure/**', '**/worker/**', '**/test/**'],
               message: 'Apresentação não importa infraestrutura direto.',
             },
             {
-              group: ['**/core/services/**'],
+              group: ['**/presentation/state/**', '@presentation/state/**'],
               message: 'Componente fala com a facade da feature (T16), não com o serviço.',
             },
           ],
@@ -225,25 +223,13 @@ export default tseslint.config(
         {
           patterns: [
             {
-              group: ['**/presentation/**', '**/features/**', '**/shared/**', '**/application/**'],
+              group: [
+                '**/presentation/**',
+                '@presentation/**',
+                '**/application/**',
+                '@application/**',
+              ],
               message: 'Adaptador não importa apresentação nem aplicação.',
-            },
-          ],
-        },
-      ],
-    },
-  },
-  // core/ (estrutura atual, morre na T21): não depende da UI.
-  {
-    files: ['src/app/core/**/*.ts'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            {
-              group: ['**/features/**', '**/shared/**', '**/presentation/**'],
-              message: 'core/ não importa componentes de UI.',
             },
           ],
         },

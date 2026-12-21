@@ -1,12 +1,12 @@
-import { computed, effect, Injectable, signal } from '@angular/core';
-import { CatalogDeps } from '../../application/catalog/catalog-state';
+import { computed, effect, inject, Injectable, signal } from '@angular/core';
+import { CatalogDeps } from '@application/catalog/catalog-state';
 import {
   addRole as addRoleUseCase,
   NewRole,
   removeRole as removeRoleUseCase,
   setRoleStatus as setRoleStatusUseCase,
   toggleRoleWanted as toggleRoleWantedUseCase,
-} from '../../application/catalog/role-use-cases';
+} from '@application/catalog/role-use-cases';
 import {
   addTitle as addTitleUseCase,
   NewTitle,
@@ -15,26 +15,21 @@ import {
   setTitleStatus as setTitleStatusUseCase,
   setTitleWhereToWatch as setTitleWhereToWatchUseCase,
   toggleTitleWanted as toggleTitleWantedUseCase,
-} from '../../application/catalog/title-use-cases';
+} from '@application/catalog/title-use-cases';
 import {
   clearAll as clearAllUseCase,
   exportData,
   importData,
   replaceAll as replaceAllUseCase,
-} from '../../application/data/data-use-cases';
-import { loadExamples as loadExamplesUseCase } from '../../application/seed/load-examples';
-import { deriveRoleLists, deriveTitleLists } from '../../domain/catalog/matching';
-import { PersonId } from '../../domain/catalog/person';
-import { RoleItem, RoleStatus } from '../../domain/catalog/role';
-import { TitleItem, TitleStatus } from '../../domain/catalog/title';
-import { Clock } from '../../domain/ports/clock.port';
-import { IdGenerator } from '../../domain/ports/id-generator.port';
-import { TitleRepository } from '../../domain/ports/title-repository.port';
-import { SyncState } from '../../domain/sync/merge';
-import { ImportData } from '../../domain/sync/tombstones';
-import { LocalStorageTitleRepository } from '../../infrastructure/storage/local-storage-title.repository';
-import { CryptoIdGenerator } from '../../infrastructure/system/crypto-id.generator';
-import { SystemClock } from '../../infrastructure/system/system-clock';
+} from '@application/data/data-use-cases';
+import { loadExamples as loadExamplesUseCase } from '@application/seed/load-examples';
+import { deriveRoleLists, deriveTitleLists } from '@domain/catalog/matching';
+import { PersonId } from '@domain/catalog/person';
+import { RoleItem, RoleStatus } from '@domain/catalog/role';
+import { TitleItem, TitleStatus } from '@domain/catalog/title';
+import { SyncState } from '@domain/sync/merge';
+import { ImportData } from '@domain/sync/tombstones';
+import { CLOCK, ID_GENERATOR, TITLE_REPOSITORY } from './ports.tokens';
 
 /**
  * Casca fina do estado (T14): guarda o signal, persiste a cada mudança
@@ -44,11 +39,11 @@ import { SystemClock } from '../../infrastructure/system/system-clock';
  */
 @Injectable({ providedIn: 'root' })
 export class StoreService {
-  // Portas (T10) com adaptadores atuais (T11): persistência local,
-  // relógio e ids são detalhe substituível, não global solto.
-  private readonly repository: TitleRepository = new LocalStorageTitleRepository();
-  private readonly clock: Clock = new SystemClock();
-  private readonly ids: IdGenerator = new CryptoIdGenerator();
+  // Portas injetadas por token (T21): o adaptador é escolhido no
+  // composition root (app.config.ts), não aqui.
+  private readonly repository = inject(TITLE_REPOSITORY);
+  private readonly clock = inject(CLOCK);
+  private readonly ids = inject(ID_GENERATOR);
 
   private readonly state = signal<SyncState>(this.repository.loadState());
 

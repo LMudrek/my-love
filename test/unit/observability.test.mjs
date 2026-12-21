@@ -18,7 +18,7 @@ import {
   makeClientEvent,
   parseBuffer,
   sanitizeClientMessage,
-} from '../../src/app/core/observability/telemetry-logic.ts';
+} from '../../src/app/infrastructure/observability/telemetry-logic.ts';
 import { formatApiFailure, runApiCheck } from '../synthetic/check-api.mjs';
 import { computeSli, formatReport } from '../../scripts/observability/sli-report.mjs';
 

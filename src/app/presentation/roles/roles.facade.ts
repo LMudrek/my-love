@@ -1,8 +1,8 @@
 import { computed, inject, Injectable } from '@angular/core';
-import { NewRole } from '../../application/catalog/role-use-cases';
-import { StoreService } from '../../core/services/store.service';
-import { PersonId } from '../../domain/catalog/person';
-import { RoleStatus } from '../../domain/catalog/role';
+import { NewRole } from '@application/catalog/role-use-cases';
+import { StoreService } from '@presentation/state/store.service';
+import { PersonId } from '@domain/catalog/person';
+import { RoleStatus } from '@domain/catalog/role';
 
 /** Facade de Rolês (T16), espelho da de títulos. */
 @Injectable({ providedIn: 'root' })

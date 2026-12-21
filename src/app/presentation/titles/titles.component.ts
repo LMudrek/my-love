@@ -1,8 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { TitleKind, TitleSearchResult } from '../../domain/catalog/title';
-import { TitlesFacade } from '../../presentation/titles/titles.facade';
-import { TitleCardComponent } from '../../shared/title-card/title-card.component';
+import { TitleKind, TitleSearchResult } from '@domain/catalog/title';
+import { TitlesFacade } from './titles.facade';
+import { TitleCardComponent } from '@presentation/shared/title-card/title-card.component';
 
 /**
  * Filmes e Séries (REQ-01 a 05, 09, 10).
@@ -38,6 +38,9 @@ import { TitleCardComponent } from '../../shared/title-card/title-card.component
           {{ loading() ? 'Buscando…' : 'Buscar' }}
         </button>
       </form>
+      @if (query().trim().length === 1) {
+        <p class="hint">Digite pelo menos 2 letras para buscar.</p>
+      }
       <p class="hint">
         A busca externa é de séries, via TVMaze (grátis, sem chave). Filmes entram pelo
         cadastro manual abaixo — o TMDB, que cobre filmes, entra quando houver chave.
@@ -108,6 +111,9 @@ import { TitleCardComponent } from '../../shared/title-card/title-card.component
           <button type="submit" class="primary" [disabled]="!canAddManual()">
             Adicionar à lista
           </button>
+          @if (!canAddManual()) {
+            <p class="hint">Dê um título para adicionar à lista.</p>
+          }
         </form>
       </details>
 
@@ -341,24 +347,25 @@ export class TitlesComponent {
   protected readonly canSearch = computed(() => this.query().trim().length >= 2);
   protected readonly canAddManual = computed(() => this.manualTitle().trim().length > 0);
 
-  protected search(): void {
+  protected async search(): Promise<void> {
     const q = this.query().trim();
     if (q.length < 2) return;
     this.loading.set(true);
     this.error.set(false);
-    this.facade.search(q).subscribe({
-      next: (results) => {
-        this.results.set(results);
-        this.searched.set(true);
-        this.loading.set(false);
-      },
-      error: () => {
-        this.results.set([]);
-        this.error.set(true);
-        this.searched.set(true);
-        this.loading.set(false);
-      },
-    });
+    try {
+      const results = await this.facade.search(q);
+      // null = busca substituída por uma mais nova (T20): quem manda
+      // na tela (e no loading) é a busca vigente, não esta.
+      if (results === null) return;
+      this.results.set(results);
+      this.searched.set(true);
+      this.loading.set(false);
+    } catch {
+      this.results.set([]);
+      this.error.set(true);
+      this.searched.set(true);
+      this.loading.set(false);
+    }
   }
 
   protected addFromSearch(r: TitleSearchResult): void {

@@ -1,8 +1,8 @@
 import { CurrencyPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { isTogether, PersonId } from '../../domain/catalog/person';
-import { RoleItem, RoleStatus } from '../../domain/catalog/role';
+import { isTogether, PersonId } from '@domain/catalog/person';
+import { RoleItem, RoleStatus } from '@domain/catalog/role';
 
 /**
  * Um rolê na lista: tipo, lugar, custo, data, quem marcou e status.

@@ -1,8 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ROLE_TYPES, RoleType } from '../../domain/catalog/role';
-import { RolesFacade } from '../../presentation/roles/roles.facade';
-import { RoleCardComponent } from '../../shared/role-card/role-card.component';
+import { ROLE_TYPES, RoleType } from '@domain/catalog/role';
+import { RolesFacade } from './roles.facade';
+import { RoleCardComponent } from '@presentation/shared/role-card/role-card.component';
 
 /** Rolês (REQ-06 a 08, 10): ideia → juntos → feito, com tipo, lugar, custo e data. */
 @Component({
@@ -55,6 +55,9 @@ import { RoleCardComponent } from '../../shared/role-card/role-card.component';
         <button type="submit" class="primary" [disabled]="!canAdd()">
           Adicionar rolê
         </button>
+        @if (!canAdd()) {
+          <p class="hint">Dê um nome ao rolê para adicionar.</p>
+        }
       </form>
 
       @for (group of facade.groups(); track group.key) {
@@ -149,6 +152,12 @@ import { RoleCardComponent } from '../../shared/role-card/role-card.component';
       .primary:disabled {
         opacity: 0.5;
         cursor: default;
+      }
+      .hint {
+        color: #3d6d99;
+        font-size: 14px;
+        margin: 0;
+        font-style: italic;
       }
       .list-group {
         margin-top: 24px;

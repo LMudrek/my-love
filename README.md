@@ -10,7 +10,7 @@ com a sua cor; quando os dois marcam, vai para a lista de fazer juntos.
 - **Rolês**: tipo (jantar, cinema, em casa, ao ar livre, viagem curta),
   lugar, custo em R$ e data (opcionais), status ideia / fazendo / já fomos.
 - **Listas derivadas**: só Leo, só Júlia, juntos, em andamento, já feito.
-  A regra "os dois marcaram → juntos" vive em `src/app/core/logic.ts`,
+  A regra "os dois marcaram → juntos" vive em `src/app/domain/catalog/matching.ts`,
   nunca é guardada à mão.
 - **Sem conta, sem senha, sem pagamento.** Dados só no navegador
   (`localStorage`, chave `central-do-casal-mvp1-v1`). Exportar e apagar
@@ -49,7 +49,7 @@ npm run test:bdd      # só test/bdd/    (runner BDD próprio, .feature em pt-BR
 ```
 
 - **Unit** (`test/unit/`): `node:test`, sem navegador. Testa lógica pura
-  (ex.: `src/app/core/logic.ts`, `sync-logic.ts`) importando o TS compilado
+  (domínio, casos de uso e adaptadores) importando o TS compilado
   ou via `tsc` — ver `test/unit/README.md` quando a frente de testes
   escrever os testes de comportamento.
 - **Contrato** (`test/contract/`): `node:test` + `fetch` do Node contra o
@@ -61,17 +61,16 @@ npm run test:bdd      # só test/bdd/    (runner BDD próprio, .feature em pt-BR
   e executa os passos registrados em `test/bdd/steps/*.mjs`
   (`export const steps = [{ match: /regex/, fn: async (ctx, ...grupos) => {} }]`).
   Um passo sem definição falha o cenário com mensagem clara.
-- Lógica pura em `src/app/core/logic.spec.ts` (Jasmine/Karma) continua
-  existindo, mas **não há Chrome nesta VM: `ng test` não roda aqui**
-  (nem `npm run test:karma`). Rode-o numa máquina com Chrome.
+- **Não há Chrome nesta VM: `ng test`/Karma não rodam aqui**; a UI é
+  coberta pelo E2E (Playwright) no CI.
 - `npm run build` e `npx tsc --noEmit` precisam passar antes de qualquer
   publicação.
 
 ## Fonte externa — como ligar o TMDB depois
 1. Leonardo cria a conta gratuita em themoviedb.org e copia a chave.
 2. Preencher `tmdbApiKey` em `src/environments/environment.ts`.
-3. Registrar o `TmdbProvider` no `TitleSearchService` (o código já
-   explica o passo a passo em `src/app/core/providers/tmdb.provider.ts`).
+3. Registrar o `TmdbSearchAdapter` na lista do `TITLE_SEARCH_PORT` no
+   `app.config.ts`, antes do TVMaze (T25).
 4. Filmes passam a aparecer na busca externa, não só no cadastro manual.
 
 Nada de chave inventada: sem chave, o TMDB fica desativado e o app usa
@@ -110,23 +109,31 @@ o site já publicado.
 **Deploy do Worker por CI**: o Worker é publicado pelo workflow `.github/workflows/deploy.yml` ("Deploy — Cloudflare") a cada push na `main` (ver `worker/README.md`): migrações D1 + `wrangler deploy` + health check. O deploy usa o secret `CLOUDFLARE_API_TOKEN` do repo. O processo completo de release está em `RELEASING.md`.
 
 ## Estrutura
+
+Arquitetura hexagonal leve (F1+F2): domínio puro → casos de uso →
+apresentação fina; infraestrutura implementa as portas. O composition
+root é o `app.config.ts` (único lugar que conhece os adaptadores);
+fronteiras são verificadas por lint no CI.
+
 ```
 src/app/
-  app.ts / app.config.ts        # shell, abas, exportar/apagar
-  core/
-    models.ts                   # tipos, cores, toggleWanted
-    logic.ts / logic.spec.ts    # derivação das listas + testes
-    providers/
-      title-provider.ts         # contrato (nada fixado num provedor)
-      tvmaze.provider.ts        # TVMaze, sem chave — ativo
-      tmdb.provider.ts          # TMDB — desativado até haver chave
-    services/
-      title-search.service.ts   # orquestra os provedores
-      store.service.ts          # estado + localStorage
-  features/
-    titles/titles.component.ts  # Filmes e Séries
-    roles/roles.component.ts    # Rolês
-  shared/
-    title-card/ role-card/      # cartões
-    star-rating/                # nota 1–5
+  app.ts / app.config.ts        # shell + composition root (adaptadores, APP_INITIALIZER)
+  domain/                       # puro: agregados, merge, validação, portas (ports/)
+  application/                  # casos de uso testáveis sem Angular
+    catalog/ couple/ data/ search/ seed/ sync/   # sync-engine = caso de uso sync-now
+  infrastructure/               # adaptadores das portas
+    http/                       # Worker (sync, casal, cliente com correlation id)
+    search/                     # TVMaze (+ TMDB quando houver chave, T25) com fallback
+    storage/ system/            # localStorage, relógio, ids
+    observability/              # telemetria do front (buffer + lote autenticado)
+  presentation/                 # Angular fino: facades de signals + componentes OnPush
+    titles/ roles/ couple/      # componente + facade por feature
+    shell/                      # facade do rodapé/exportar/apagar
+    state/                      # Store/Sync casca fina + tokens de DI das portas
+    shared/                     # cards burros, star-rating, diálogo de confirmação
 ```
+
+Path aliases (`@domain/*`, `@application/*`, `@infrastructure/*`,
+`@presentation/*`) valem na apresentação e no shell. Domínio, aplicação
+e infraestrutura usam imports relativos de propósito: são compilados
+para JS e rodados pelo `node:test` (o tsc não reescreve alias).
