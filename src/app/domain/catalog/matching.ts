@@ -1,6 +1,9 @@
-import { RoleItem, TitleItem } from './models';
+import { RoleItem } from './role';
+import { TitleItem } from './title';
 
-/** Pure list derivations — the matching rule lives here, not in the UI. */
+/** Derivações puras de lista (T5) — a regra de match mora aqui, não na UI.
+ * "Ver juntos"/"Ir juntos" = os dois marcaram; a lista é derivada,
+ * nunca guardada à mão. */
 
 export interface TitleLists {
   unmarked: TitleItem[];

@@ -8,7 +8,7 @@ import {
   HttpError,
   classifyJoinFailure,
   getHttpStatus,
-} from '../../out-tsc/tests/cloud/sync-logic.js';
+} from '../../out-tsc/tests/domain/sync/join-flow.js';
 
 describe('getHttpStatus', () => {
   it('HttpError devolve o status', () => {

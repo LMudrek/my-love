@@ -2,9 +2,10 @@
 // código de convite e texto do rodapé (B9). Roda com `npm test`.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { deriveRoleLists, deriveTitleLists } from '../../out-tsc/tests/logic.js';
-import { toggleWanted, toggleWantedAt } from '../../out-tsc/tests/models.js';
-import { normalizeInviteCode, syncFooterText } from '../../out-tsc/tests/cloud/sync-logic.js';
+import { deriveRoleLists, deriveTitleLists } from '../../out-tsc/tests/domain/catalog/matching.js';
+import { toggleWanted, toggleWantedAt } from '../../out-tsc/tests/domain/catalog/person.js';
+import { normalizeInviteCode } from '../../out-tsc/tests/domain/couple/invite-code.js';
+import { syncFooterText } from '../../out-tsc/tests/domain/sync/sync-decision.js';
 
 function title(partial) {
   return {

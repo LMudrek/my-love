@@ -1,4 +1,6 @@
-import { getHttpStatus, mergeSyncStates, shouldPush, SyncState } from './sync-logic';
+import { getHttpStatus } from '../../domain/sync/join-flow';
+import { mergeSyncStates, SyncState } from '../../domain/sync/merge';
+import { shouldPush } from '../../domain/sync/sync-decision';
 
 /**
  * Motor de sync puro (sem Angular, sem fetch): a máquina de estados que

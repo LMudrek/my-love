@@ -3,11 +3,8 @@
 // ressuscita nada.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  clearAllState,
-  emptySyncState,
-  mergeSyncStates,
-} from '../../out-tsc/tests/cloud/sync-logic.js';
+import { emptySyncState, mergeSyncStates } from '../../out-tsc/tests/domain/sync/merge.js';
+import { clearAllState } from '../../out-tsc/tests/domain/sync/tombstones.js';
 
 function title(id, updatedAt = 100) {
   return {

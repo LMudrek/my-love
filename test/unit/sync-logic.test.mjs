@@ -1,15 +1,14 @@
-// Testes de mergeSyncStates / generateInviteCode / isValidInviteCode.
-// Port dos 7 casos de src/app/core/cloud/sync-logic.spec.ts (Jasmine)
-// + B6 (merge por campo) e B11 (preservar ordem local).
-// A lógica TS é compilada antes por `npm run test:compile`.
+// Testes de mergeSyncStates (domain/sync/merge.ts) e do código de
+// convite (domain/couple/invite-code.ts): B6 (merge por campo) e B11
+// (preservar ordem local). A lógica TS é compilada antes por
+// `npm run test:compile`.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  emptySyncState,
   generateInviteCode,
   isValidInviteCode,
-  mergeSyncStates,
-} from '../../out-tsc/tests/cloud/sync-logic.js';
+} from '../../out-tsc/tests/domain/couple/invite-code.js';
+import { emptySyncState, mergeSyncStates } from '../../out-tsc/tests/domain/sync/merge.js';
 
 function title(partial) {
   return {

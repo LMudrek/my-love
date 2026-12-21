@@ -1,5 +1,5 @@
 import { Observable } from 'rxjs';
-import { TitleSearchResult } from '../models';
+import { TitleSearchResult } from '../../domain/catalog/title';
 
 /**
  * Contrato de provedor de busca de títulos.

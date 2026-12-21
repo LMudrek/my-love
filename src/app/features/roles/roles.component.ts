@@ -1,6 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ROLE_TYPES, RoleType } from '../../core/models';
+import { ROLE_TYPES, RoleType } from '../../domain/catalog/role';
 import { StoreService } from '../../core/services/store.service';
 import { RoleCardComponent } from '../../shared/role-card/role-card.component';
 

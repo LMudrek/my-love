@@ -4,11 +4,8 @@
 // a falha de um não pode ser relatada como falha do outro.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  attemptJoin,
-  hasLocalData,
-  isJoinFailure,
-} from '../../out-tsc/tests/cloud/sync-logic.js';
+import { attemptJoin, isJoinFailure } from '../../out-tsc/tests/domain/sync/join-flow.js';
+import { hasLocalData } from '../../out-tsc/tests/domain/sync/sync-decision.js';
 import {
   FakeServer,
   FakeTimer,

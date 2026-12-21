@@ -1,6 +1,6 @@
 // Testes de contrato do MERGE do Worker live (F4/S-07) — node:test + fetch.
 // O merge do Worker (mergeStates/mergeItemFields em worker/src/index.ts) é um
-// espelho do merge do front (src/app/core/cloud/sync-logic.ts). Estes testes
+// espelho do merge do front (src/app/domain/sync/merge.ts). Estes testes
 // provam, contra o Worker live, que os dois concordam no comportamento
 // observável: merge por campo, tombstone vencendo edição e ordem estável.
 // Cada teste cria a sua própria central descartável no D1 live (volume

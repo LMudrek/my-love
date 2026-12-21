@@ -1,7 +1,7 @@
 import { CurrencyPipe } from '@angular/common';
 import { Component, inject, input } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RoleItem } from '../../core/models';
+import { RoleItem } from '../../domain/catalog/role';
 import { StoreService } from '../../core/services/store.service';
 
 /** Um rolê na lista: tipo, lugar, custo, data, quem marcou e status. */
