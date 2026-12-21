@@ -6,6 +6,8 @@ import {
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { EmptyStateComponent } from '@presentation/shared/empty-state/empty-state.component';
+import { ModuleHeaderComponent } from '@presentation/shared/module-header/module-header.component';
 import { TripsFacade } from './trips.facade';
 import { ConfirmDialogService } from '@presentation/shared/confirm-dialog/confirm-dialog.service';
 import { TripCardComponent } from '@presentation/shared/trip-card/trip-card.component';
@@ -24,10 +26,19 @@ import {
 @Component({
   selector: 'app-trips',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, TripCardComponent],
+  imports: [FormsModule, TripCardComponent, ModuleHeaderComponent, EmptyStateComponent],
   template: `
     <section aria-labelledby="trips-heading">
-      <h2 id="trips-heading">Viagens</h2>
+      <app-module-header
+        headingId="trips-heading"
+        eyebrow="Vida a dois"
+        title="Viagens"
+        purpose="Guardem destinos desejados, planejados e já vividos pelos dois."
+        nextStep="adicione um destino, mesmo sem data fechada."
+      />
+      @if (feedback()) {
+        <p class="feedback" role="status">{{ feedback() }}</p>
+      }
 
       <form class="form" (submit)="save(); $event.preventDefault()">
         <label>
@@ -78,7 +89,7 @@ import {
       </form>
 
       @if (facade.sorted().length === 0) {
-        <p class="empty">Nada por aqui ainda.</p>
+        <app-empty-state title="Nenhuma viagem ainda" description="Comece por um destino que vocês querem conhecer. Data e orçamento podem entrar depois." actionLabel="Adicionar primeira viagem" (action)="focusFirstField()" />
       } @else {
         <div class="cards">
           @for (trip of facade.sorted(); track trip.id) {
@@ -95,13 +106,15 @@ import {
   `,
   styles: [
     `
+      .feedback { border-left: 3px solid var(--gold); background: var(--warm-white); color: var(--navy); padding: 12px 16px; margin: 0 0 16px; }
+
       h2 { font-size: 30px; margin: 8px 0 16px; }
       .form { display: grid; gap: 12px; background: var(--warm-white); border: 1px solid var(--beige); border-radius: 6px; padding: 16px; margin-bottom: 16px; }
       .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
       label { display: block; font-size: 14px; color: var(--blue-ink); text-align: left; }
       input, select { display: block; width: 100%; margin-top: 4px; padding: 12px; font-family: inherit; font-size: 16px; border: 1px solid var(--beige); border-radius: 6px; background: var(--warm-white); color: var(--navy); }
       .form-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-      .primary { min-height: 44px; padding: 10px 20px; border-radius: 999px; border: 1.5px solid var(--gold-ink); background: transparent; color: var(--gold-ink); font-family: 'EB Garamond', serif; font-style: italic; font-size: 17px; cursor: pointer; }
+      .primary { min-height: 44px; padding: 10px 20px; border-radius: 999px; border: 1.5px solid var(--gold-ink); background: var(--gold-ink); color: var(--warm-white); font-family: 'EB Garamond', serif; font-style: italic; font-size: 17px; cursor: pointer; }
       .primary:hover:not(:disabled) { background: var(--gold-ink); color: var(--warm-white); }
       .primary:disabled { opacity: 0.5; cursor: default; }
       .hint, .empty { color: var(--blue-ink); font-style: italic; }
@@ -113,6 +126,7 @@ import {
   ],
 })
 export class TripsComponent {
+  protected readonly feedback = signal('');
   protected readonly facade = inject(TripsFacade);
   private readonly confirmDialog = inject(ConfirmDialogService);
   protected readonly statuses = TRIP_STATUSES;
@@ -148,6 +162,7 @@ export class TripsComponent {
     const editing = this.editing();
     if (editing) this.facade.edit(editing.id, data);
     else this.facade.add(data);
+    this.feedback.set(editing ? `Viagem para ${data.destination} atualizada.` : `Viagem para ${data.destination} adicionada.`);
     this.resetForm();
   }
 
@@ -168,6 +183,7 @@ export class TripsComponent {
     const confirmed = await this.confirmDialog.confirm(`Apagar a viagem "${trip.destination}"?`);
     if (confirmed) {
       this.facade.remove(trip.id);
+      this.feedback.set(`Viagem para ${trip.destination} apagada.`);
       if (this.editing()?.id === trip.id) this.resetForm();
     }
   }
@@ -179,5 +195,9 @@ export class TripsComponent {
     this.date.set('');
     this.budget.set(null);
     this.status.set('desejada');
+  }
+
+  protected focusFirstField(): void {
+    document.querySelector<HTMLInputElement>('app-trips input[name=destination]')?.focus();
   }
 }

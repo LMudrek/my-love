@@ -8,7 +8,7 @@ test('Renda: adicionar mês, salvar o mesmo mês atualiza (não duplica), editar
   await page.goto('/');
   await page.getByRole('button', { name: 'Renda', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Renda', exact: true })).toBeVisible();
-  await expect(page.getByText('Nada por aqui ainda.')).toBeVisible();
+  await expect(page.getByText('Nenhuma renda registrada')).toBeVisible();
 
   await page.getByLabel('Mês', { exact: true }).fill('2026-12');
   await page.getByLabel('Renda da Júlia em R$ (opcional)').fill('5000');

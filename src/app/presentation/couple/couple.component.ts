@@ -170,14 +170,14 @@ type EntryPath = 'create' | 'join';
     .primary{border:1.5px solid var(--gold-ink);background:var(--gold-ink);color:var(--warm-white)}
     .secondary{border:1.5px solid var(--navy);background:transparent;color:var(--navy)}
     .primary:disabled,.secondary:disabled{opacity:.55;cursor:default}
-    .guide-actions,.invite-actions,.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+    .guide-actions,.invite-actions,.row{display:flex;gap:12px;flex-wrap:wrap}
     .link{background:none;border:none;color:var(--gold-ink);text-decoration:underline;text-underline-offset:3px;cursor:pointer;font:inherit;font-weight:600;min-height:44px;padding:0 8px}
     .link.danger{color:var(--danger)}
     .state{padding:12px 16px;border:1px solid var(--beige-strong);border-radius:var(--radius);background:var(--cream)}
     .state.error{border-color:var(--danger);color:var(--danger)}
     details{border-top:1px solid var(--beige);margin-top:20px;padding-top:16px}
     summary{min-height:44px;cursor:pointer;font-weight:700}
-    @media(max-width:560px){.couple{padding:20px 16px}.central-head{display:grid}.choice-grid,.path-tabs{grid-template-columns:1fr}.sync-pill{justify-self:start}.guide-actions .primary,.invite-actions .primary,.invite-actions .secondary,.path-panel .primary{width:100%}}
+    @media(max-width:560px){.couple{padding:20px 16px}.path-tabs{border-radius:24px}.central-head{display:grid}.choice-grid,.path-tabs{grid-template-columns:1fr}.sync-pill{justify-self:start}.guide-actions .primary,.invite-actions .primary,.invite-actions .secondary,.path-panel .primary{width:100%}}
   `],
 })
 export class CoupleComponent {

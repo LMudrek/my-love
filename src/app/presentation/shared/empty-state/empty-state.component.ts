@@ -44,8 +44,8 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
         padding: 10px 18px;
         border: 1.5px solid var(--gold-ink);
         border-radius: 999px;
-        background: transparent;
-        color: var(--gold-ink);
+        background: var(--gold-ink);
+        color: var(--warm-white);
         font: inherit;
         font-weight: 600;
         cursor: pointer;

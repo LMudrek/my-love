@@ -25,14 +25,14 @@ test('Apagar tudo num aparelho não ressuscita no outro', async ({ browser }) =>
   expect(await dialogText).toContain(
     'Apagar tudo o que está salvo neste navegador (filmes, rolês, agenda, casamento, viagens, desejos, mercado, renda e gastos)?',
   );
-  await expect(pageA.getByText('Nada por aqui ainda.')).toBeVisible();
+  await expect(pageA.getByText('Nenhum filme ou série ainda')).toBeVisible();
 
   await syncBoth(pageA, pageB);
-  await expect(pageB.getByText('Nada por aqui ainda.')).toBeVisible({ timeout: 20_000 });
+  await expect(pageB.getByText('Nenhum filme ou série ainda')).toBeVisible({ timeout: 20_000 });
 
   // B sincroniza de novo: nada volta (os tombstones seguram).
   await syncNow(pageB);
-  await expect(pageB.getByText('Nada por aqui ainda.')).toBeVisible({ timeout: 20_000 });
+  await expect(pageB.getByText('Nenhum filme ou série ainda')).toBeVisible({ timeout: 20_000 });
   await expect(listGroup(pageB, 'Só o Leo quer').locator('article.card')).toHaveCount(0);
 });
 

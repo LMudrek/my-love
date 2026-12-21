@@ -6,6 +6,8 @@ import {
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { EmptyStateComponent } from '@presentation/shared/empty-state/empty-state.component';
+import { ModuleHeaderComponent } from '@presentation/shared/module-header/module-header.component';
 import { ExpensesFacade } from './expenses.facade';
 import { ConfirmDialogService } from '@presentation/shared/confirm-dialog/confirm-dialog.service';
 import { ExpenseCardComponent } from '@presentation/shared/expense-card/expense-card.component';
@@ -24,10 +26,19 @@ import { isValidDate } from '@domain/modules/field';
 @Component({
   selector: 'app-expenses',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, ExpenseCardComponent],
+  imports: [FormsModule, ExpenseCardComponent, ModuleHeaderComponent, EmptyStateComponent],
   template: `
     <section aria-labelledby="expenses-heading">
-      <h2 id="expenses-heading">Gastos</h2>
+      <app-module-header
+        headingId="expenses-heading"
+        eyebrow="Dinheiro"
+        title="Gastos"
+        purpose="Anotem os gastos do casal e de cada um para enxergar para onde o dinheiro foi."
+        nextStep="descreva o gasto, o valor e de quem ele é."
+      />
+      @if (feedback()) {
+        <p class="feedback" role="status">{{ feedback() }}</p>
+      }
 
       <form class="form" (submit)="save(); $event.preventDefault()">
         <label>
@@ -72,7 +83,7 @@ import { isValidDate } from '@domain/modules/field';
       </form>
 
       @if (facade.sorted().length === 0) {
-        <p class="empty">Nada por aqui ainda.</p>
+        <app-empty-state title="Nenhum gasto anotado" description="Comece pelo gasto mais recente. A data já vem preenchida com hoje." actionLabel="Anotar primeiro gasto" (action)="focusFirstField()" />
       } @else {
         <div class="cards">
           @for (item of facade.sorted(); track item.id) {
@@ -88,13 +99,15 @@ import { isValidDate } from '@domain/modules/field';
   `,
   styles: [
     `
+      .feedback { border-left: 3px solid var(--gold); background: var(--warm-white); color: var(--navy); padding: 12px 16px; margin: 0 0 16px; }
+
       h2 { font-size: 30px; margin: 8px 0 16px; }
       .form { display: grid; gap: 12px; background: var(--warm-white); border: 1px solid var(--beige); border-radius: 6px; padding: 16px; margin-bottom: 16px; }
       .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
       label { display: block; font-size: 14px; color: var(--blue-ink); text-align: left; }
       input, select { display: block; width: 100%; margin-top: 4px; padding: 12px; font-family: inherit; font-size: 16px; border: 1px solid var(--beige); border-radius: 6px; background: var(--warm-white); color: var(--navy); }
       .form-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-      .primary { min-height: 44px; padding: 10px 20px; border-radius: 999px; border: 1.5px solid var(--gold-ink); background: transparent; color: var(--gold-ink); font-family: 'EB Garamond', serif; font-style: italic; font-size: 17px; cursor: pointer; }
+      .primary { min-height: 44px; padding: 10px 20px; border-radius: 999px; border: 1.5px solid var(--gold-ink); background: var(--gold-ink); color: var(--warm-white); font-family: 'EB Garamond', serif; font-style: italic; font-size: 17px; cursor: pointer; }
       .primary:hover:not(:disabled) { background: var(--gold-ink); color: var(--warm-white); }
       .primary:disabled { opacity: 0.5; cursor: default; }
       .hint, .empty { color: var(--blue-ink); font-style: italic; }
@@ -106,6 +119,7 @@ import { isValidDate } from '@domain/modules/field';
   ],
 })
 export class ExpensesComponent {
+  protected readonly feedback = signal('');
   protected readonly facade = inject(ExpensesFacade);
   private readonly confirmDialog = inject(ConfirmDialogService);
   protected readonly whoValues = WHO_VALUES;
@@ -142,6 +156,7 @@ export class ExpensesComponent {
     const editing = this.editing();
     if (editing) this.facade.edit(editing.id, data);
     else this.facade.add(data);
+    this.feedback.set(editing ? `Gasto “${data.title}” atualizado.` : `Gasto “${data.title}” anotado.`);
     this.resetForm();
   }
 
@@ -161,6 +176,7 @@ export class ExpensesComponent {
     const confirmed = await this.confirmDialog.confirm(`Apagar o gasto "${item.title}"?`);
     if (confirmed) {
       this.facade.remove(item.id);
+      this.feedback.set(`Gasto “${item.title}” apagado.`);
       if (this.editing()?.id === item.id) this.resetForm();
     }
   }
@@ -171,5 +187,9 @@ export class ExpensesComponent {
     this.amount.set(null);
     this.date.set(this.facade.today());
     this.who.set('casal');
+  }
+
+  protected focusFirstField(): void {
+    document.querySelector<HTMLInputElement>('app-expenses input[name=title]')?.focus();
   }
 }

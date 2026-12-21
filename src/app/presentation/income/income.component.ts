@@ -6,6 +6,8 @@ import {
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { EmptyStateComponent } from '@presentation/shared/empty-state/empty-state.component';
+import { ModuleHeaderComponent } from '@presentation/shared/module-header/module-header.component';
 import { IncomeFacade } from './income.facade';
 import { ConfirmDialogService } from '@presentation/shared/confirm-dialog/confirm-dialog.service';
 import { IncomeCardComponent } from '@presentation/shared/income-card/income-card.component';
@@ -20,10 +22,19 @@ import { isValidMonth } from '@domain/modules/field';
 @Component({
   selector: 'app-income',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, IncomeCardComponent],
+  imports: [FormsModule, IncomeCardComponent, ModuleHeaderComponent, EmptyStateComponent],
   template: `
     <section aria-labelledby="income-heading">
-      <h2 id="income-heading">Renda</h2>
+      <app-module-header
+        headingId="income-heading"
+        eyebrow="Dinheiro"
+        title="Renda"
+        purpose="Registrem a renda de cada mês e quanto conseguiram guardar juntos."
+        nextStep="escolha o mês e preencha os valores que já sabem."
+      />
+      @if (feedback()) {
+        <p class="feedback" role="status">{{ feedback() }}</p>
+      }
 
       <form class="form" (submit)="save(); $event.preventDefault()">
         <label>
@@ -66,7 +77,7 @@ import { isValidMonth } from '@domain/modules/field';
       </form>
 
       @if (facade.sorted().length === 0) {
-        <p class="empty">Nada por aqui ainda.</p>
+        <app-empty-state title="Nenhuma renda registrada" description="Comece pelo mês atual. Salvar o mesmo mês de novo atualiza o registro, sem duplicar." actionLabel="Registrar renda do mês" (action)="focusFirstField()" />
       } @else {
         <div class="cards">
           @for (item of facade.sorted(); track item.id) {
@@ -78,13 +89,15 @@ import { isValidMonth } from '@domain/modules/field';
   `,
   styles: [
     `
+      .feedback { border-left: 3px solid var(--gold); background: var(--warm-white); color: var(--navy); padding: 12px 16px; margin: 0 0 16px; }
+
       h2 { font-size: 30px; margin: 8px 0 16px; }
       .form { display: grid; gap: 12px; background: var(--warm-white); border: 1px solid var(--beige); border-radius: 6px; padding: 16px; margin-bottom: 16px; }
       .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
       label { display: block; font-size: 14px; color: var(--blue-ink); text-align: left; }
       input, select { display: block; width: 100%; margin-top: 4px; padding: 12px; font-family: inherit; font-size: 16px; border: 1px solid var(--beige); border-radius: 6px; background: var(--warm-white); color: var(--navy); }
       .form-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-      .primary { min-height: 44px; padding: 10px 20px; border-radius: 999px; border: 1.5px solid var(--gold-ink); background: transparent; color: var(--gold-ink); font-family: 'EB Garamond', serif; font-style: italic; font-size: 17px; cursor: pointer; }
+      .primary { min-height: 44px; padding: 10px 20px; border-radius: 999px; border: 1.5px solid var(--gold-ink); background: var(--gold-ink); color: var(--warm-white); font-family: 'EB Garamond', serif; font-style: italic; font-size: 17px; cursor: pointer; }
       .primary:hover:not(:disabled) { background: var(--gold-ink); color: var(--warm-white); }
       .primary:disabled { opacity: 0.5; cursor: default; }
       .hint, .empty { color: var(--blue-ink); font-style: italic; }
@@ -96,6 +109,7 @@ import { isValidMonth } from '@domain/modules/field';
   ],
 })
 export class IncomeComponent {
+  protected readonly feedback = signal('');
   protected readonly facade = inject(IncomeFacade);
   private readonly confirmDialog = inject(ConfirmDialogService);
 
@@ -134,6 +148,7 @@ export class IncomeComponent {
       incomeLeonardoBRL: this.incomeLeonardo(),
       savedTogetherBRL: this.savedTogether(),
     });
+    this.feedback.set(`Renda de ${formatMonthLong(this.month())} salva.`);
     this.resetForm();
   }
 
@@ -155,6 +170,7 @@ export class IncomeComponent {
     );
     if (confirmed) {
       this.facade.remove(item.id);
+      this.feedback.set(`Renda de ${formatMonthLong(item.month)} apagada.`);
       if (this.editing()?.id === item.id) this.resetForm();
     }
   }
@@ -165,5 +181,9 @@ export class IncomeComponent {
     this.incomeJulia.set(null);
     this.incomeLeonardo.set(null);
     this.savedTogether.set(null);
+  }
+
+  protected focusFirstField(): void {
+    document.querySelector<HTMLInputElement>('app-income input[name=month]')?.focus();
   }
 }

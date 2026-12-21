@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { EmptyStateComponent } from '@presentation/shared/empty-state/empty-state.component';
+import { ModuleHeaderComponent } from '@presentation/shared/module-header/module-header.component';
 import { ROLE_TYPES, RoleType } from '@domain/catalog/role';
 import { RolesFacade } from './roles.facade';
 import { RoleCardComponent } from '@presentation/shared/role-card/role-card.component';
@@ -8,14 +10,19 @@ import { RoleCardComponent } from '@presentation/shared/role-card/role-card.comp
 @Component({
   selector: 'app-roles',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, RoleCardComponent],
+  imports: [FormsModule, RoleCardComponent, ModuleHeaderComponent, EmptyStateComponent],
   template: `
     <section aria-labelledby="roles-heading">
-      <h2 id="roles-heading">Rolês</h2>
-      <p class="intro">
-        Uma ideia de passeio. Marque quem quer ir. Quando os dois marcarem, o rolê vai
-        para “Ir juntos”.
-      </p>
+      <app-module-header
+        headingId="roles-heading"
+        eyebrow="Juntos"
+        title="Rolês"
+        purpose="Transformem ideias de passeio em planos que os dois querem fazer."
+        nextStep="adicione uma ideia e marquem quem quer ir."
+      />
+      @if (feedback()) {
+        <p class="feedback" role="status">{{ feedback() }}</p>
+      }
 
       <form class="form" (submit)="addRole(); $event.preventDefault()">
         <label>
@@ -81,17 +88,17 @@ import { RoleCardComponent } from '@presentation/shared/role-card/role-card.comp
       }
 
       @if (facade.roles().length === 0) {
-        <p class="empty">
-          Nenhum rolê ainda.
-          <button type="button" class="link" (click)="facade.loadExamples()">
+        <app-empty-state title="Nenhum rolê ainda" description="Adicione uma ideia simples, como um jantar ou uma caminhada, e marquem quem quer ir." actionLabel="Criar primeiro rolê" (action)="focusFirstField()" />
+        <p class="empty"><button type="button" class="link" (click)="facade.loadExamples()">
             Ver com exemplos
-          </button>
-        </p>
+          </button></p>
       }
     </section>
   `,
   styles: [
     `
+      .feedback { border-left: 3px solid var(--gold); background: var(--warm-white); color: var(--navy); padding: 12px 16px; margin: 0 0 16px; }
+
       h2 {
         font-size: 30px;
         margin: 8px 0 4px;
@@ -138,8 +145,8 @@ import { RoleCardComponent } from '@presentation/shared/role-card/role-card.comp
         padding: 10px 20px;
         border-radius: 999px;
         border: 1.5px solid var(--gold-ink);
-        background: transparent;
-        color: var(--gold-ink);
+        background: var(--gold-ink);
+        color: var(--warm-white);
         font-family: 'EB Garamond', serif;
         font-style: italic;
         font-size: 17px;
@@ -197,6 +204,7 @@ import { RoleCardComponent } from '@presentation/shared/role-card/role-card.comp
   ],
 })
 export class RolesComponent {
+  protected readonly feedback = signal('');
   protected readonly facade = inject(RolesFacade);
   protected readonly roleTypes = ROLE_TYPES;
 
@@ -222,5 +230,10 @@ export class RolesComponent {
     this.place.set('');
     this.cost.set(undefined);
     this.date.set('');
+    this.feedback.set(`Rolê “${title}” adicionado. Marquem quem quer ir.`);
+  }
+
+  protected focusFirstField(): void {
+    document.querySelector<HTMLInputElement>('app-roles input[name=title]')?.focus();
   }
 }

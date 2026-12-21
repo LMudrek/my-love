@@ -8,6 +8,8 @@ import {
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { EmptyStateComponent } from '@presentation/shared/empty-state/empty-state.component';
+import { ModuleHeaderComponent } from '@presentation/shared/module-header/module-header.component';
 import { WeddingFacade } from './wedding.facade';
 import { AgendaCardComponent } from '@presentation/shared/agenda-card/agenda-card.component';
 import { ConfirmDialogService } from '@presentation/shared/confirm-dialog/confirm-dialog.service';
@@ -23,10 +25,19 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
 @Component({
   selector: 'app-wedding',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, CurrencyPipe, AgendaCardComponent, VendorCardComponent],
+  imports: [FormsModule, CurrencyPipe, AgendaCardComponent, VendorCardComponent, ModuleHeaderComponent, EmptyStateComponent],
   template: `
     <section aria-labelledby="wedding-heading">
-      <h2 id="wedding-heading">Casamento</h2>
+      <app-module-header
+        headingId="wedding-heading"
+        eyebrow="Vida a dois"
+        title="Casamento"
+        purpose="Acompanhem a contagem, os compromissos e os fornecedores do grande dia."
+        nextStep="confira os prazos ou adicione o próximo fornecedor."
+      />
+      @if (feedback()) {
+        <p class="feedback" role="status">{{ feedback() }}</p>
+      }
 
       <div class="countdown">
         <p class="date">{{ dateLong() }}</p>
@@ -48,9 +59,7 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
 
       <h3 class="list-title">Compromissos do casamento</h3>
       @if (facade.appointments().length === 0) {
-        <p class="empty">
-          Nada por aqui ainda. Cadastre na Agenda com o tipo Casamento.
-        </p>
+        <app-empty-state title="Nenhum compromisso do casamento" description="Cadastre na Agenda com o tipo Casamento para ele aparecer aqui e no Início." />
       } @else {
         <div class="cards">
           @for (event of facade.appointments(); track event.id) {
@@ -141,7 +150,7 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
       </form>
 
       @if (facade.sortedVendors().length === 0) {
-        <p class="empty">Nada por aqui ainda.</p>
+        <app-empty-state title="Nenhum fornecedor cadastrado" description="Adicione quem já foi contratado ou quem vocês estão avaliando, com valor e prazo quando souberem." actionLabel="Adicionar fornecedor" (action)="focusFirstField()" />
       } @else {
         <div class="cards">
           @for (vendor of facade.sortedVendors(); track vendor.id) {
@@ -159,6 +168,8 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
   `,
   styles: [
     `
+      .feedback { border-left: 3px solid var(--gold); background: var(--warm-white); color: var(--navy); padding: 12px 16px; margin: 0 0 16px; }
+
       h2 {
         font-size: 30px;
         margin: 8px 0 16px;
@@ -281,8 +292,8 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
         padding: 10px 20px;
         border-radius: 999px;
         border: 1.5px solid var(--gold-ink);
-        background: transparent;
-        color: var(--gold-ink);
+        background: var(--gold-ink);
+        color: var(--warm-white);
         font-family: 'EB Garamond', serif;
         font-style: italic;
         font-size: 17px;
@@ -330,6 +341,7 @@ import { VendorItem, VENDOR_STATUSES, VENDOR_STATUS_LABELS, VendorStatus } from 
   ],
 })
 export class WeddingComponent {
+  protected readonly feedback = signal('');
   protected readonly facade = inject(WeddingFacade);
   private readonly confirmDialog = inject(ConfirmDialogService);
   protected readonly vendorStatuses = VENDOR_STATUSES;
@@ -374,6 +386,7 @@ export class WeddingComponent {
   protected saveDate(): void {
     if (!this.dateInput()) return;
     this.facade.setDate(this.dateInput());
+    this.feedback.set('Data do casamento salva. A contagem já foi atualizada.');
   }
 
   protected saveVendor(): void {
@@ -394,6 +407,7 @@ export class WeddingComponent {
     } else {
       this.facade.addVendor(data);
     }
+    this.feedback.set(editing ? `Fornecedor “${data.name}” atualizado.` : `Fornecedor “${data.name}” adicionado.`);
     this.resetForm();
   }
 
@@ -417,6 +431,7 @@ export class WeddingComponent {
     const confirmed = await this.confirmDialog.confirm(`Apagar o fornecedor "${vendor.name}"?`);
     if (confirmed) {
       this.facade.removeVendor(vendor.id);
+      this.feedback.set(`Fornecedor “${vendor.name}” apagado.`);
       if (this.editing()?.id === vendor.id) this.resetForm();
     }
   }
@@ -431,5 +446,9 @@ export class WeddingComponent {
     this.dueDate.set('');
     this.notes.set('');
     this.status.set('cotando');
+  }
+
+  protected focusFirstField(): void {
+    document.querySelector<HTMLInputElement>('app-wedding input[name=name]')?.focus();
   }
 }
