@@ -56,6 +56,13 @@ describe('Origin do /mcp', () => {
     assert.deepEqual(mcpCorsHeaders(reqWithOrigin(null)), {});
   });
 
+  it('preflight das /api/* autoriza DELETE (revogação de token MCP pelo browser)', () => {
+    const headers = corsHeaders(reqWithOrigin('https://my-love-4kk.pages.dev'));
+    const methods = headers['Access-Control-Allow-Methods'].split(',').map((m) => m.trim());
+    assert.ok(methods.includes('DELETE'), headers['Access-Control-Allow-Methods']);
+    assert.deepEqual(corsHeaders(reqWithOrigin('https://evil.example')), {});
+  });
+
   it('CORS das /api/* não muda: localhost genérico continua fora', () => {
     assert.deepEqual(corsHeaders(reqWithOrigin('http://localhost:6274')), {});
     assert.equal(
@@ -107,7 +114,7 @@ describe('observabilidade do /mcp', () => {
     const ctx = newRequestContext('123e4567-e89b-12d3-a456-426614174000', 'mcp', 'POST', 1000);
     ctx.mcpOutcome = 'tool_error';
     const point = buildMetricDataPoint(ctx, 200, 1100);
-    assert.deepEqual(point.blobs, ['mcp', 'POST', '2xx', 'mcp_tool_error']);
+    assert.deepEqual(point.blobs, ['mcp', 'POST', '2xx', 'mcp_tool_error', 'none']);
     assert.equal(point.doubles.length, 6);
     assert.deepEqual(point.indexes, ['mcp']);
   });

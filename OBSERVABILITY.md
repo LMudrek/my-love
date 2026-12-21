@@ -13,17 +13,21 @@ conteúdo de item, IP ou PII.
 | Traces nativos (OTel) Worker→D1 + correlation id front→Worker | Workers Traces; header `X-Correlation-Id` | mesma quota dos logs |
 | Métricas por request (rota/método/status/outcome, duração, payload, contagens) | Analytics Engine, dataset `central_do_casal` | 3 meses, 100 mil pontos/dia |
 | Sintético de site (layout+CSP, 10 abas desktop + mobile, só leitura) | `synthetic.yml` pós-deploy + agendado 6 h | artefato screenshot 14 dias |
-| Sintético de API (health/criar/join/push/pull, central descartável) | `test/synthetic/check-api.mjs`, agendado 6 h | log do run |
+| Sintético de API (health/criar/join/push/pull + ciclo token MCP, central descartável) | `test/synthetic/check-api.mjs`, agendado 6 h | log do run |
 | Relatório SLI semanal | `sli-report.yml` (segunda-feira) | summary do job |
 | Telemetria do front (erro global, sync/busca) | buffer local 50 → lote autenticado → log `client_event` | a dos logs |
 
 A rota `/mcp` segue a mesma allowlist de log, acrescida só de
-`mcpMethod` e `mcpTool` vindos de listas fechadas (desconhecido vira
-`other`); argumentos, token, código e `clientInfo` nunca entram. O
-outcome distingue `mcp_ok`, `mcp_tool_error`, `mcp_protocol_error`,
-`unauthorized` e `rate_limited` — varredura de token/código aparece
-como pico de `unauthorized`/`rate_limited` em `route=mcp`, sem ver
-conteúdo. O schema posicional da métrica não muda (`route=mcp`).
+`mcpMethod`, `mcpTool` e `authKind` (`member|mcp|none`) vindos de
+listas fechadas (desconhecido vira `other`/`none`); argumentos,
+token, hash, label, código e `clientInfo` nunca entram. O outcome
+distingue `mcp_ok`, `mcp_tool_error`, `mcp_scope_denied` (credencial
+válida sem escopo), `mcp_protocol_error`, `unauthorized` e
+`rate_limited` — varredura de token/código aparece como pico de
+`unauthorized`/`rate_limited` em `route=mcp`, sem ver conteúdo. É o
+`authKind` que alimenta a decisão de corte do token de membro no MCP
+após a janela de deprecação. A gestão de token MCP entra como
+`route=mcp_tokens` (o id da rota nunca vai para log/métrica).
 
 Volume estimado: ~2 mil requests/dia ≈ 2% das quotas free. Amostragem
 de logs/traces em 100% de propósito (volume pequeno, sinal completo).
@@ -31,8 +35,11 @@ de logs/traces em 100% de propósito (volume pequeno, sinal completo).
 ## Schema da métrica (Analytics Engine, posicional — nunca reordenar)
 
 - `blob1` route (`health`, `couple_create`, `couple_join`,
-  `couple_regenerate`, `sync`, `telemetry`, `mcp`, `other`)
+  `couple_regenerate`, `sync`, `telemetry`, `mcp`, `mcp_tokens`,
+  `other`)
 - `blob2` method · `blob3` statusClass (`2xx`/`4xx`/`5xx`) · `blob4` outcome
+- `blob5` authKind (`member`/`mcp`/`none`; acrescentado no fim na fase
+  de endurecimento do MCP, sem reordenar o schema)
 - `double1` durationMs · `double2` payloadBytes · `double3` titles ·
   `double4` roles · `double5` deleted · `double6` status
 - `index1` route
@@ -60,6 +67,14 @@ FROM central_do_casal
 WHERE blob1 = 'mcp'
   AND timestamp > NOW() - INTERVAL '7' DAY
 GROUP BY outcome;
+
+-- MCP: uso legado do token de membro × token MCP (janela de
+-- deprecação — o corte só com authKind=member zerado ou aceito)
+SELECT blob5 AS auth_kind, SUM(_sample_interval) AS total
+FROM central_do_casal
+WHERE blob1 = 'mcp'
+  AND timestamp > NOW() - INTERVAL '7' DAY
+GROUP BY auth_kind;
 
 -- Rate limit e joins recusados (7 dias)
 SELECT blob4 AS outcome, SUM(_sample_interval) AS total

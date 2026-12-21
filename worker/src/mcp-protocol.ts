@@ -19,6 +19,7 @@ import {
   toolDef,
 } from './mcp-catalog.ts';
 import type { ToolCallContext, ToolOutcome } from './mcp-tools.ts';
+import type { AuthKind } from './observability.ts';
 
 export const MODERN_VERSION = '2026-07-28';
 export const LEGACY_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'] as const;
@@ -41,7 +42,15 @@ export interface McpHandleResult {
   mcpMethod: string;
   /** Tool da lista fechada (desconhecida vira 'other'; sem tool, 'none'). */
   mcpTool: string;
-  outcome: 'ok' | 'tool_error' | 'protocol_error' | 'unauthorized' | 'rate_limited';
+  outcome:
+    | 'ok'
+    | 'tool_error'
+    | 'scope_denied'
+    | 'protocol_error'
+    | 'unauthorized'
+    | 'rate_limited';
+  /** Credencial que autenticou a chamada (log, REQ-HARD-31). */
+  authKind: AuthKind;
 }
 
 const KNOWN_METHODS = new Set([
@@ -99,8 +108,9 @@ function done(
   mcpMethod: string,
   mcpTool: string,
   outcome: McpHandleResult['outcome'],
+  authKind: AuthKind = 'none',
 ): McpHandleResult {
-  return { response, mcpMethod, mcpTool, outcome };
+  return { response, mcpMethod, mcpTool, outcome, authKind };
 }
 
 function capabilities(): Record<string, unknown> {
@@ -439,7 +449,7 @@ async function handleMcpRequestInner(
             isError: false,
           };
           if (modern) result['resultType'] = 'complete';
-          return done(resultResponse(id, result), label, tLabel, 'ok');
+          return done(resultResponse(id, result), label, tLabel, 'ok', outcome.authKind);
         }
         case 'tool_error': {
           const result: Record<string, unknown> = {
@@ -447,7 +457,17 @@ async function handleMcpRequestInner(
             isError: true,
           };
           if (modern) result['resultType'] = 'complete';
-          return done(resultResponse(id, result), label, tLabel, 'tool_error');
+          return done(resultResponse(id, result), label, tLabel, 'tool_error', outcome.authKind);
+        }
+        case 'scope_denied': {
+          // Credencial válida sem escopo (REQ-HARD-13): erro de
+          // execução nomeando o escopo, não 401.
+          const result: Record<string, unknown> = {
+            content: [{ type: 'text', text: outcome.message }],
+            isError: true,
+          };
+          if (modern) result['resultType'] = 'complete';
+          return done(resultResponse(id, result), label, tLabel, 'scope_denied', outcome.authKind);
         }
         case 'unauthorized':
           return done(
@@ -457,6 +477,7 @@ async function handleMcpRequestInner(
             label,
             tLabel,
             'unauthorized',
+            outcome.authKind,
           );
         case 'rate_limited':
           return done(
@@ -464,6 +485,7 @@ async function handleMcpRequestInner(
             label,
             tLabel,
             'rate_limited',
+            outcome.authKind,
           );
         case 'protocol_error':
           return done(
@@ -471,6 +493,7 @@ async function handleMcpRequestInner(
             label,
             tLabel,
             'protocol_error',
+            outcome.authKind,
           );
         case 'internal':
           return done(

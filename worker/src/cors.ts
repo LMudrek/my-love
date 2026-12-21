@@ -23,7 +23,7 @@ export function corsHeaders(req: Request): Record<string, string> {
   return {
     'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Correlation-Id',
-    'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
     // O front lê o correlation id devolvido para ligar erro local ao
     // log do Worker (REQ-OBS-02).
     'Access-Control-Expose-Headers': 'X-Correlation-Id',

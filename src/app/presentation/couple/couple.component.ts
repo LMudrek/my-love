@@ -7,6 +7,7 @@ import { parseImport } from '@domain/sync/validation';
 import { GuideService } from '@presentation/onboarding/guide.service';
 import { ConfirmDialogService } from '@presentation/shared/confirm-dialog/confirm-dialog.service';
 import { CoupleFacade } from './couple.facade';
+import { McpAgentsComponent } from './mcp-agents.component';
 
 export type FirstStepTab = 'titles' | 'roles' | 'home';
 type EntryPath = 'create' | 'join';
@@ -15,7 +16,7 @@ type EntryPath = 'create' | 'join';
 @Component({
   selector: 'app-couple',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule],
+  imports: [FormsModule, McpAgentsComponent],
   template: `
     @if (facade.enabled) {
       <section class="couple" [class.compact]="connected() && !justConnected() && !showGuide()" aria-label="Nossa central">
@@ -67,6 +68,7 @@ type EntryPath = 'create' | 'join';
               </div>
             </details>
             @if (regenerated()) { <p class="state" role="status">{{ regenerated() }}</p> }
+            <app-mcp-agents />
           } @else {
             <div class="compact-bar">
               <p class="status" role="status">
@@ -90,6 +92,7 @@ type EntryPath = 'create' | 'join';
                     <button type="button" class="link danger" (click)="leave()">Sair da central neste aparelho</button>
                   </div>
                   @if (regenerated()) { <p class="state" role="status">{{ regenerated() }}</p> }
+                  <app-mcp-agents />
                 </div>
               </details>
             </div>

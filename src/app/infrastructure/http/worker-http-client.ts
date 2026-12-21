@@ -56,6 +56,8 @@ export class WorkerHttpClient {
         throw new HttpError(res.status);
       }
       if (token) this.options.onSuccess?.(token);
+      // 204 (revogar token MCP) não tem corpo para parsear.
+      if (res.status === 204) return undefined as T;
       return (await res.json()) as T;
     } catch (err) {
       if (!(err instanceof HttpError)) {

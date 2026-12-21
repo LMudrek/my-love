@@ -172,6 +172,18 @@ describe('tools do catálogo', () => {
     assert.equal(expenses.properties.campos.additionalProperties, false);
     assert.ok(!('wantedBy' in expenses.properties.campos.properties));
   });
+
+  it('item_adicionar declara confirmado/simular (gate do upsert) em args e schemas', () => {
+    const add = TOOLS.find((t) => t.name === 'item_adicionar');
+    assert.ok(add.args.includes('confirmado'));
+    assert.ok(add.args.includes('simular'));
+    assert.ok('confirmado' in add.inputSchema.properties);
+    assert.ok('simular' in add.inputSchema.properties);
+    assert.ok('simulacao' in add.outputSchema.properties);
+    assert.ok('preview' in add.outputSchema.properties);
+    assert.match(add.description, /upsert sobre registro existente/);
+    assert.match(add.description, /confirmado: true/);
+  });
 });
 
 // Validador JSON Schema mínimo e estrito (subconjunto usado nos

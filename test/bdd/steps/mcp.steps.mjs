@@ -23,13 +23,18 @@ function world(ctx) {
             code: 'ABCD2345',
             codeExpiresAt: 999,
             memberToken: 'tok-leo',
+            mcpToken: `mcp_${'B'.repeat(43)}`,
           },
         };
       },
       joinCouple: async (code, person) => {
         if (code !== 'ABCD2345') return { status: 404, kind: 'not_found' };
         members.set('tok-ju', { coupleId: 'central', person });
-        return { status: 200, kind: 'ok', data: { coupleId: 'central', memberToken: 'tok-ju' } };
+        return {
+          status: 200,
+          kind: 'ok',
+          data: { coupleId: 'central', memberToken: 'tok-ju', mcpToken: `mcp_${'C'.repeat(43)}` },
+        };
       },
       regenerateCode: async () => ({
         status: 200,
@@ -37,6 +42,15 @@ function world(ctx) {
         data: { code: 'EFGH2345', codeExpiresAt: 999 },
       }),
       authMember: async (token) => members.get(token) ?? null,
+      authMcpToken: async (token) =>
+        token === `mcp_${'L'.repeat(43)}`
+          ? {
+              coupleId: 'central',
+              person: 'leonardo',
+              scopes: new Set(['leitura']),
+              tokenId: 'tok-leitura',
+            }
+          : null,
       readState: async () => JSON.parse(JSON.stringify(state)),
       mergeStates: (local) => JSON.parse(JSON.stringify(local)),
       writeStateDiff: async (_coupleId, _before, after) => {
@@ -282,6 +296,94 @@ export const steps = [
       const w = world(ctx);
       assert.equal(w.last.kind, 'tool_error');
       assert.match(w.last.message, /item_editar/);
+    },
+  },
+  {
+    match: /^um token MCP só de leitura do Leonardo$/,
+    fn: async (ctx) => {
+      world(ctx).leituraToken = `mcp_${'L'.repeat(43)}`;
+    },
+  },
+  {
+    match: /^o agente de leitura lista os títulos$/,
+    fn: async (ctx) => {
+      const w = world(ctx);
+      w.last = await w.call('colecao_listar', { collection: 'titles' }, w.leituraToken);
+    },
+  },
+  {
+    match: /^ele vê "Duna 2"$/,
+    fn: async (ctx) => {
+      const w = world(ctx);
+      assert.equal(w.last.kind, 'ok');
+      assert.equal(w.last.structured.items[0].title, 'Duna 2');
+    },
+  },
+  {
+    match: /^ele tenta adicionar um título$/,
+    fn: async (ctx) => {
+      const w = world(ctx);
+      w.last = await w.call(
+        'item_adicionar',
+        { collection: 'titles', campos: { title: 'Outro filme' } },
+        w.leituraToken,
+      );
+    },
+  },
+  {
+    match: /^ele tenta gerar um código novo$/,
+    fn: async (ctx) => {
+      const w = world(ctx);
+      w.last = await w.call('central_codigo_novo', { confirmado: true }, w.leituraToken);
+    },
+  },
+  {
+    match: /^a tool recusa por escopo insuficiente e nada é escrito$/,
+    fn: async (ctx) => {
+      const w = world(ctx);
+      assert.equal(w.last.kind, 'scope_denied');
+      assert.equal(w.state.titles.length, 1);
+    },
+  },
+  {
+    match: /^Leonardo pede para remover "Duna 2" sem confirmar$/,
+    fn: async (ctx) => {
+      const w = world(ctx);
+      w.last = await w.call(
+        'item_remover',
+        { collection: 'titles', id: w.titleId },
+        'tok-leo',
+      );
+    },
+  },
+  {
+    match: /^a tool devolve o preview e o título continua lá$/,
+    fn: async (ctx) => {
+      const w = world(ctx);
+      assert.equal(w.last.kind, 'tool_error');
+      assert.match(w.last.message, /Preview/);
+      assert.match(w.last.message, /Duna 2/);
+      assert.equal(w.state.titles.length, 1);
+    },
+  },
+  {
+    match: /^ele confirma a remoção$/,
+    fn: async (ctx) => {
+      const w = world(ctx);
+      w.last = await w.call(
+        'item_remover',
+        { collection: 'titles', id: w.titleId, confirmado: true },
+        'tok-leo',
+      );
+      assert.equal(w.last.kind, 'ok');
+    },
+  },
+  {
+    match: /^o título some da listagem$/,
+    fn: async (ctx) => {
+      const w = world(ctx);
+      const list = await w.call('colecao_listar', { collection: 'titles' }, 'tok-leo');
+      assert.equal(list.structured.total, 0);
     },
   },
 ];

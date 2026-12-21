@@ -48,6 +48,19 @@ const probe = await rpc('tools/list', {});
 const HAS_MCP =
   probe.status === 200 && probe.json?.result?.tools?.length === 9;
 const SKIP = !HAS_MCP ? 'Worker sem /mcp — aguardando deploy da camada MCP' : false;
+// Endurecimento (token MCP/confirmado) pode ainda não estar no Worker
+// alvo (CI roda contra produção antes do deploy): confirmado só é
+// enviado quando o schema publicado já o conhece; depois do deploy o
+// mesmo teste prova o comportamento novo.
+const HAS_HARDENING =
+  HAS_MCP &&
+  probe.json.result.tools.some(
+    (t) => t.name === 'item_remover' && 'confirmado' in t.inputSchema.properties,
+  );
+const CONF = HAS_HARDENING ? { confirmado: true } : {};
+console.log(
+  `[probe] endurecimento MCP: ${HAS_HARDENING ? 'presente' : 'ausente — confirmado não enviado'}`,
+);
 console.log(
   `[probe] /mcp em ${WORKER_URL}: ${HAS_MCP ? 'presente (9 tools)' : `ausente (status ${probe.status}) — testes MCP pulados`}`,
 );
@@ -243,7 +256,7 @@ describe('contrato MCP', { skip: SKIP }, () => {
     assert.match(editFromB.json.result.content[0].text, /não encontrado/);
     const removeFromB = await callTool(
       'item_remover',
-      { collection: 'titles', id: titleId },
+      { collection: 'titles', id: titleId, ...CONF },
       { token: centralB.memberToken },
     );
     assert.equal(removeFromB.json.result.isError, true);
@@ -290,7 +303,7 @@ describe('contrato MCP', { skip: SKIP }, () => {
     const removed = structured(
       await callTool(
         'item_remover',
-        { collection: 'market', id: 'mercado-do-put' },
+        { collection: 'market', id: 'mercado-do-put', ...CONF },
         { token: centralA.memberToken },
       ),
     );
@@ -303,7 +316,7 @@ describe('contrato MCP', { skip: SKIP }, () => {
     assert.ok(state.deleted.some((d) => d.id === 'mercado-do-put' && d.kind === 'market'));
     const again = await callTool(
       'item_remover',
-      { collection: 'market', id: 'mercado-do-put' },
+      { collection: 'market', id: 'mercado-do-put', ...CONF },
       { token: centralA.memberToken },
     );
     assert.equal(again.json.result.isError, true);
@@ -311,7 +324,7 @@ describe('contrato MCP', { skip: SKIP }, () => {
 
   it('código novo invalida o anterior e o novo entra', async () => {
     const renewed = structured(
-      await callTool('central_codigo_novo', {}, { token: centralA.memberToken }),
+      await callTool('central_codigo_novo', { ...CONF }, { token: centralA.memberToken }),
     );
     assert.match(renewed.code, /^[A-Z2-9]{8}$/);
     assert.notEqual(renewed.code, centralA.code);
@@ -508,7 +521,7 @@ describe('contrato MCP', { skip: SKIP }, () => {
     });
     assert.equal(eleventh.status, 429, '11º regenerate REST na hora é 429');
     // Mesmo contador: o MCP também está no teto para esta central.
-    const viaMcp = await callTool('central_codigo_novo', {}, { token: memberToken });
+    const viaMcp = await callTool('central_codigo_novo', { ...CONF }, { token: memberToken });
     assert.equal(viaMcp.status, 429, 'central_codigo_novo compartilha o contador');
   });
 });

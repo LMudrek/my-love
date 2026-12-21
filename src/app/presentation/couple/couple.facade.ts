@@ -2,6 +2,11 @@ import { computed, inject, Injectable } from '@angular/core';
 import { StoreService } from '@presentation/state/store.service';
 import { SyncService } from '@presentation/state/sync.service';
 import { PersonId } from '@domain/catalog/person';
+import {
+  CreateMcpTokenInput,
+  CreatedMcpToken,
+  McpTokenInfo,
+} from '@domain/ports/couple.port';
 import { hasLocalData } from '@domain/sync/sync-decision';
 import { ImportData } from '@domain/sync/tombstones';
 
@@ -48,6 +53,18 @@ export class CoupleFacade {
 
   regenerateCode(): Promise<string> {
     return this.sync.regenerateCode();
+  }
+
+  listMcpTokens(): Promise<McpTokenInfo[]> {
+    return this.sync.listMcpTokens();
+  }
+
+  createMcpToken(input: CreateMcpTokenInput): Promise<CreatedMcpToken> {
+    return this.sync.createMcpToken(input);
+  }
+
+  revokeMcpToken(id: string): Promise<void> {
+    return this.sync.revokeMcpToken(id);
   }
 
   syncNow(): void {

@@ -404,3 +404,47 @@ describe('lote corretivo pré-merge (protocolo)', () => {
     assert.ok(!JSON.stringify(res.json).includes('metodo-maligno-xyz'));
   });
 });
+
+describe('endurecimento no protocolo (REQ-HARD-13/31)', () => {
+  it('scope_denied é isError 200 com outcome próprio e authKind no resultado', async () => {
+    const deps = makeDeps({
+      dispatch: async () => ({
+        kind: 'scope_denied',
+        message: 'escopo insuficiente: exige "escrita"',
+        authKind: 'mcp',
+      }),
+    });
+    const res = await rpc(
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'item_remover', arguments: { collection: 'market', id: 'x' } },
+      },
+      { deps },
+    );
+    assert.equal(res.status, 200);
+    assert.equal(res.json.result.isError, true);
+    assert.match(res.json.result.content[0].text, /escopo insuficiente/);
+    assert.equal(res.meta.outcome, 'scope_denied');
+    assert.equal(res.meta.authKind, 'mcp');
+  });
+
+  it('authKind member propaga; protocolo sem credencial é none', async () => {
+    const deps = makeDeps({
+      dispatch: async () => ({ kind: 'ok', structured: { ok: true }, authKind: 'member' }),
+    });
+    const call = await rpc(
+      {
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: { name: 'central_resumo', arguments: {} },
+      },
+      { deps },
+    );
+    assert.equal(call.meta.authKind, 'member');
+    const list = await rpc({ jsonrpc: '2.0', id: 3, method: 'tools/list', params: {} });
+    assert.equal(list.meta.authKind, 'none');
+  });
+});

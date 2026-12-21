@@ -38,3 +38,20 @@ Funcionalidade: Agente gerencia a central via MCP
     Então nenhuma tool apaga a central inteira
     Quando ele tenta remover a configuração do casamento
     Então a tool recusa e orienta a limpar a data pela edição
+
+  Cenário: Agente só de leitura observa e não mexe
+    Dado que existe uma central com o título "Duna 2" marcado por Leonardo
+    E um token MCP só de leitura do Leonardo
+    Quando o agente de leitura lista os títulos
+    Então ele vê "Duna 2"
+    Quando ele tenta adicionar um título
+    Então a tool recusa por escopo insuficiente e nada é escrito
+    Quando ele tenta gerar um código novo
+    Então a tool recusa por escopo insuficiente e nada é escrito
+
+  Cenário: Remover pede confirmação com preview
+    Dado que existe uma central com o título "Duna 2" marcado por Leonardo
+    Quando Leonardo pede para remover "Duna 2" sem confirmar
+    Então a tool devolve o preview e o título continua lá
+    Quando ele confirma a remoção
+    Então o título some da listagem

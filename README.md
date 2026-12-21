@@ -121,10 +121,12 @@ TVMaze + cadastro manual.
 O mesmo Worker expõe `POST /mcp` (Model Context Protocol, revisões
 2026-07-28 e legado 2025-11-25/2025-06-18/2025-03-26, stateless):
 9 tools para criar uma central, entrar com código de convite e
-gerenciar as 10 coleções, com o mesmo token de membro do app (header
-`Authorization: Bearer`, fallback em argumento). Sem apagar tudo, sem
-operação em massa, sem OAuth (ADR-012). Como conectar, tools, modelo
-de segurança e riscos em `MCP.md`.
+gerenciar as 10 coleções, com token MCP escopado (leitura/escrita),
+validade fixa curta e revogável, emitido na faixa Central do app
+(header `Authorization: Bearer`, fallback em argumento; token de
+membro no MCP é legado em deprecação). Sem apagar tudo, sem operação
+em massa, sem OAuth (ADR-012). Como conectar, tools, modelo de
+segurança e riscos em `MCP.md`.
 
 ## Persistência compartilhada (Cloudflare)
 

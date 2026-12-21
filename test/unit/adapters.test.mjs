@@ -119,6 +119,50 @@ describe('adaptadores HTTP do Worker (T12)', () => {
     assert.equal(calls[3].body, JSON.stringify({ code: 'ABCD2345', person: 'julia' }));
   });
 
+  it('tokens MCP: emitir/listar/revogar nas rotas certas, 204 sem corpo', async () => {
+    const calls = [];
+    const http = new WorkerHttpClient({
+      baseUrl: 'https://worker.test',
+      getToken: () => 'token-1',
+      newCorrelationId: () => 'cid-mcp',
+      fetchFn: async (url, opts) => {
+        calls.push({ url, method: opts.method, body: opts.body });
+        if (opts.method === 'DELETE') {
+          return {
+            ok: true,
+            status: 204,
+            json: async () => {
+              throw new Error('204 não tem corpo');
+            },
+          };
+        }
+        if (opts.method === 'GET') return fakeResponse(200, { tokens: [{ id: 't1' }] });
+        return fakeResponse(201, { id: 't1', token: 'mcp_x' });
+      },
+    });
+    const adapter = new WorkerCoupleAdapter(http);
+    const created = await adapter.createMcpToken({
+      label: 'Muse do Leo',
+      scopes: ['leitura'],
+      validityDays: 30,
+    });
+    assert.equal(created.token, 'mcp_x');
+    assert.deepEqual(await adapter.listMcpTokens(), [{ id: 't1' }]);
+    await adapter.revokeMcpToken('t1');
+    assert.deepEqual(
+      calls.map((c) => `${c.method} ${c.url}`),
+      [
+        'POST https://worker.test/api/mcp-tokens?cid=cid-mcp',
+        'GET https://worker.test/api/mcp-tokens?cid=cid-mcp',
+        'DELETE https://worker.test/api/mcp-tokens/t1?cid=cid-mcp',
+      ],
+    );
+    assert.equal(
+      calls[0].body,
+      JSON.stringify({ label: 'Muse do Leo', scopes: ['leitura'], validityDays: 30 }),
+    );
+  });
+
   it('401 vira HttpError com status e registra telemetria de falha', async () => {
     const failures = [];
     const http = new WorkerHttpClient({
