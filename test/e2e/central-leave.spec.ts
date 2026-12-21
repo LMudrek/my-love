@@ -80,6 +80,7 @@ test('Recusar entrar com dados locais não entra', async ({ browser }) => {
   await pageB.getByLabel('Código de convite').fill(code);
   await pageB.getByRole('button', { name: 'Entrar com código' }).click();
   expect(await dialogText).toContain('Você já tem itens neste aparelho.');
+  await pageB.getByRole('button', { name: 'Criar uma central' }).click();
   await expect(pageB.getByRole('button', { name: 'Criar nossa central' })).toBeVisible();
   await expect(pageB.locator('footer')).toContainText('Os dados ficam só neste navegador');
   await expect(cardIn(listGroup(pageB, 'Só a Júlia quer'), 'Duna 2')).toBeVisible();

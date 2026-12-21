@@ -266,7 +266,7 @@ export class CoupleComponent {
   }
   protected async leave(): Promise<void> {
     const confirmed = await this.confirmDialog.confirm('Sair da central neste aparelho? Os dados continuam aqui, mas param de sincronizar com o outro aparelho.');
-    if (confirmed) { this.facade.leave(); this.justConnected.set(false); }
+    if (confirmed) { this.facade.leave(); this.justConnected.set(false); this.entryPath.set('create'); }
   }
   protected importFile(event: Event): void {
     const input = event.target as HTMLInputElement;
