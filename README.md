@@ -13,8 +13,8 @@ operação em `OBSERVABILITY.md`, release em `RELEASING.md` e experiência/conte
 ## O que tem
 
 - **Início**: dashboard derivado — saudação, países visitados, resumos
-  navegáveis das abas e próximos compromissos. É a primeira aba, mas a
-  abertura segue em Filmes e séries (ADR-008).
+  navegáveis das abas e próximos compromissos. É a primeira aba e a
+  tela de abertura do app (ADR-008 revisto em 21/12/2026).
 - **Filmes e séries**: busca de séries via TVMaze (grátis, sem chave),
   cadastro manual, onde assistir (campo manual), voto dos dois
   ("Ver juntos" quando os dois marcam), status quero ver / assistindo /

@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { createCentral, joinCentral, syncNow, twoContexts } from './helpers/central';
 import { cardIn, listGroup } from './helpers/lists';
 import { makeTitle, seedState } from './helpers/state';
+import { openTab } from './helpers/navigation';
 
 test('Offline mostra rodapé honesto e volta a sincronizar', async ({ browser }) => {
   const { pageA, pageB } = await twoContexts(browser);
@@ -13,6 +14,8 @@ test('Offline mostra rodapé honesto e volta a sincronizar', async ({ browser })
 
   const code = await createCentral(pageA, 'leonardo');
   await joinCentral(pageB, code, 'julia');
+  await openTab(pageA, 'Filmes e séries');
+  await openTab(pageB, 'Filmes e séries');
   await expect(cardIn(listGroup(pageB, 'Só o Leo quer'), 'Duna 2')).toBeVisible();
 
   // B fica offline: o rodapé diz a verdade na hora (evento `offline`).
@@ -47,6 +50,8 @@ test('Polling de 15 segundos traz mudanças sem clique', async ({ browser }) => 
 
   const code = await createCentral(pageA, 'leonardo');
   await joinCentral(pageB, code, 'julia');
+  await openTab(pageA, 'Filmes e séries');
+  await openTab(pageB, 'Filmes e séries');
   await expect(cardIn(listGroup(pageB, 'Só o Leo quer'), 'Duna 2')).toBeVisible();
 
   // A marca, sem clicar em sincronizar: o push sai com debounce (1 s)

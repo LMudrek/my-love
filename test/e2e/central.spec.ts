@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { createCentral, joinCentral, syncNow, twoContexts } from './helpers/central';
 import { cardIn, listGroup } from './helpers/lists';
 import { makeTitle, seedState } from './helpers/state';
+import { openTab } from './helpers/navigation';
 
 test('Criar central e ver o código na tela', async ({ page }) => {
   await page.goto('/');
@@ -34,6 +35,8 @@ test('Marcar num contexto aparece no outro depois do sync', async ({ browser }) 
 
   const code = await createCentral(pageA, 'leonardo');
   await joinCentral(pageB, code, 'julia');
+  await openTab(pageA, 'Filmes e séries');
+  await openTab(pageB, 'Filmes e séries');
 
   // B recebeu o título no join.
   await expect(cardIn(listGroup(pageB, 'Só o Leo quer'), 'Duna 2')).toBeVisible();

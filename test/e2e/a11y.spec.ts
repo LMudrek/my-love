@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { makeRole, makeTitle, seedState } from './helpers/state';
+import { openTab } from './helpers/navigation';
 
 /** Seed com todos os tipos de botão: card quero, card assistido (estrelas) e rolê. */
 async function seedAll(page: Page): Promise<void> {
@@ -22,6 +23,7 @@ async function seedAll(page: Page): Promise<void> {
 test('Alvos de toque com pelo menos 44 px', async ({ page }) => {
   await seedAll(page);
   await page.goto('/');
+  await openTab(page, 'Filmes e séries');
 
   // O formulário manual fica dentro de um <details> fechado — abre para
   // medir o botão "Adicionar à lista" também.

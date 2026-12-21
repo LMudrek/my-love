@@ -15,8 +15,12 @@ test('Início: saudação, resumos navegáveis e próximos compromissos', async 
     agenda: [makeAgenda({ title: 'Dentista', date: iso(inFiveDays), time: '10:00' })],
   });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Início', exact: true }).click();
 
+  // Abertura padrão: Início, sem precisar clicar na aba.
+  await expect(page.getByRole('button', { name: 'Início', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
   await expect(page.getByRole('heading', { name: 'Olá, Júlia & Leo' })).toBeVisible();
   await expect(page.getByText('Por onde vocês já passaram')).toBeVisible();
   await expect(page.getByText(/Nenhum país visitado ainda/)).toBeVisible();
@@ -49,7 +53,10 @@ test('Início: saudação, resumos navegáveis e próximos compromissos', async 
 
 test('Início vazio: zeros e estados vazios sem quebrar', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Início', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Início', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
   await expect(page.getByRole('heading', { name: 'Olá, Júlia & Leo' })).toBeVisible();
   await expect(page.getByText('Próximos compromissos')).toBeVisible();
   await expect(page.getByText('Nenhum compromisso próximo')).toBeVisible();

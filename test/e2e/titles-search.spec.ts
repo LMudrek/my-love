@@ -1,9 +1,11 @@
 import { test, expect } from '@playwright/test';
 import { blockTvMaze, mockTvMaze, TVMAZE_DUNA_FIXTURE } from './helpers/mocks';
+import { openTab } from './helpers/navigation';
 
 test('Buscar série com TVMaze mockado e adicionar', async ({ page }) => {
   await mockTvMaze(page, TVMAZE_DUNA_FIXTURE);
   await page.goto('/');
+  await openTab(page, 'Filmes e séries');
 
   await page.getByLabel('Buscar série').fill('Duna');
   await page.getByRole('button', { name: 'Buscar' }).click();
@@ -26,6 +28,7 @@ test('Buscar série com TVMaze mockado e adicionar', async ({ page }) => {
 
 test('Busca real na TVMaze traz resultados', async ({ page }) => {
   await page.goto('/');
+  await openTab(page, 'Filmes e séries');
 
   await page.getByLabel('Buscar série').fill('The Last of Us');
   await page.getByRole('button', { name: 'Buscar' }).click();
@@ -49,6 +52,7 @@ test('Busca real na TVMaze traz resultados', async ({ page }) => {
 test('Busca sem resultado', async ({ page }) => {
   await mockTvMaze(page, []);
   await page.goto('/');
+  await openTab(page, 'Filmes e séries');
 
   await page.getByLabel('Buscar série').fill('zzzzqqqq');
   await page.getByRole('button', { name: 'Buscar' }).click();
@@ -60,6 +64,7 @@ test('Busca sem resultado', async ({ page }) => {
 test('TVMaze fora do ar mostra erro com role=alert', async ({ page }) => {
   await blockTvMaze(page);
   await page.goto('/');
+  await openTab(page, 'Filmes e séries');
 
   await page.getByLabel('Buscar série').fill('Duna');
   await page.getByRole('button', { name: 'Buscar' }).click();
@@ -85,6 +90,7 @@ test('Busca com menos de 2 caracteres não dispara', async ({ page }) => {
     if (req.url().includes('api.tvmaze.com')) requests += 1;
   });
   await page.goto('/');
+  await openTab(page, 'Filmes e séries');
 
   await page.getByLabel('Buscar série').fill('D');
   await expect(page.getByRole('button', { name: 'Buscar' })).toBeDisabled();

@@ -15,7 +15,7 @@ de arquitetura estão em `docs/adr/`; a operação em `OBSERVABILITY.md` e
 | Token de membro | Credencial de alta entropia guardada no navegador do aparelho; no D1 só o SHA-256. Expira em 90 dias deslizantes | "sessão" sozinho (sessão é o par token + pessoa no aparelho) |
 | Quem é você aqui? | O seletor Leonardo/Júlia que identifica a pessoa daquele aparelho — não é login | "login", "autenticação" |
 | Guia | Orientação de primeiro acesso em 3 passos, local ao aparelho; pode ser pulada e revista, nunca entra no sync | "tour", "tutorial" |
-| Grupos de navegação | Juntos, Vida a dois e Dinheiro — agrupam as 10 seções sem mudar a ordem nem a abertura em Filmes e séries | "menu", "categorias" |
+| Grupos de navegação | Juntos, Vida a dois e Dinheiro — agrupam as 10 seções sem mudar a ordem; a abertura do app é sempre o Início | "menu", "categorias" |
 
 ## Catálogo e rolês (o MVP 1)
 
@@ -32,7 +32,7 @@ de arquitetura estão em `docs/adr/`; a operação em `OBSERVABILITY.md` e
 
 As abas, na ordem da navegação: **Início, Filmes e séries, Rolês, Agenda,
 Casamento, Viagens, Desejos, Mercado, Renda, Gastos**. A abertura do app
-continua em Filmes e séries (ADR-008).
+é sempre o Início, em toda abertura e recarregamento (ADR-008 revisto).
 
 | Termo | Definição |
 | --- | --- |

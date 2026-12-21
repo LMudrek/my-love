@@ -1,7 +1,9 @@
 import { test, expect } from '@playwright/test';
+import { openTab } from './helpers/navigation';
 
 test('Botões de formulário desabilitados sem os campos', async ({ page }) => {
   await page.goto('/');
+  await openTab(page, 'Filmes e séries');
 
   // Busca vazia.
   await expect(page.getByRole('button', { name: 'Buscar' })).toBeDisabled();

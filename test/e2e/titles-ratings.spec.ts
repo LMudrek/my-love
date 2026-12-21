@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { createCentral, joinCentral, syncBoth, twoContexts } from './helpers/central';
 import { cardIn, listGroup } from './helpers/lists';
 import { makeTitle, seedState } from './helpers/state';
+import { openTab } from './helpers/navigation';
 
 test('Nota 1–5 aparece só quando o status é Já vimos', async ({ page }) => {
   await seedState(page, {
@@ -16,6 +17,7 @@ test('Nota 1–5 aparece só quando o status é Já vimos', async ({ page }) => 
     ],
   });
   await page.goto('/');
+  await openTab(page, 'Filmes e séries');
 
   const watched = cardIn(listGroup(page, 'Já vimos'), 'Duna 2');
   const leoRating = watched.getByRole('radiogroup', { name: 'Nota do Leonardo' });
@@ -42,6 +44,8 @@ test('Nota 1–5 aparece só quando o status é Já vimos', async ({ page }) => 
 
   // Recarrega: as duas notas persistem.
   await page.reload();
+  // Recarregar volta para o Início (abertura padrão).
+  await openTab(page, 'Filmes e séries');
   const watchedAfter = cardIn(listGroup(page, 'Já vimos'), 'Duna 2');
   await expect(
     watchedAfter
@@ -72,6 +76,8 @@ test('Limpar onde assistir propaga na volta (F1)', async ({ browser }) => {
 
   const code = await createCentral(pageA, 'leonardo');
   await joinCentral(pageB, code, 'julia');
+  await openTab(pageA, 'Filmes e séries');
+  await openTab(pageB, 'Filmes e séries');
 
   // B recebeu o título com o valor antigo.
   const cardB = cardIn(listGroup(pageB, 'Só o Leo quer'), 'Duna 2');

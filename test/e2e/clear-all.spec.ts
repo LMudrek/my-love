@@ -3,6 +3,7 @@ import { createCentral, joinCentral, syncBoth, syncNow, twoContexts } from './he
 import { acceptNextDialog, dismissNextDialog } from './helpers/dialogs';
 import { cardIn, listGroup } from './helpers/lists';
 import { makeTitle, seedState } from './helpers/state';
+import { openTab } from './helpers/navigation';
 
 test('Apagar tudo num aparelho não ressuscita no outro', async ({ browser }) => {
   const { pageA, pageB } = await twoContexts(browser);
@@ -18,6 +19,8 @@ test('Apagar tudo num aparelho não ressuscita no outro', async ({ browser }) =>
 
   const code = await createCentral(pageA, 'leonardo');
   await joinCentral(pageB, code, 'julia');
+  await openTab(pageA, 'Filmes e séries');
+  await openTab(pageB, 'Filmes e séries');
   await expect(listGroup(pageB, 'Só o Leo quer').locator('article.card')).toHaveCount(3);
 
   const dialogText = acceptNextDialog(pageA);
@@ -47,5 +50,6 @@ test("Recusar 'Apagar tudo' não apaga nada", async ({ page }) => {
   expect(await dialogText).toContain(
     'Apagar tudo o que está salvo neste navegador (filmes, rolês, agenda, casamento, viagens, desejos, mercado, renda e gastos)?',
   );
+  await openTab(page, 'Filmes e séries');
   await expect(cardIn(listGroup(page, 'Só o Leo quer'), 'Duna 2')).toBeVisible();
 });

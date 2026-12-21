@@ -183,7 +183,9 @@ const TAB_GROUPS: TabGroup[] = [
   `],
 })
 export class App {
-  protected readonly tab = signal<Tab>('titles');
+  // Abertura sempre no Início (decisão do Leonardo em 21/12/2026,
+  // revogando a preservação de comportamento do ADR-008).
+  protected readonly tab = signal<Tab>('home');
   protected readonly tabGroups = TAB_GROUPS;
   protected readonly shell = inject(ShellFacade);
   private readonly guide = inject(GuideService);
