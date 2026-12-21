@@ -269,6 +269,35 @@ async function layoutProblems(page: Page): Promise<string[]> {
         );
       }
     }
+    // Campo nunca estoura o pai nem a viewport (input date do iOS
+    // Safari, print de Leonardo 21/12/2026).
+    const fields = [...document.querySelectorAll<HTMLElement>('input, select, textarea')].filter(visible);
+    for (const el of fields) {
+      const rect = el.getBoundingClientRect();
+      const parent = el.parentElement?.getBoundingClientRect();
+      if (rect.right > window.innerWidth + 1 || rect.left < -1) {
+        problems.push(`campo fora da viewport: ${el.getAttribute('name') ?? el.tagName}`);
+      }
+      if (parent && (rect.right > parent.right + 2 || rect.left < parent.left - 2)) {
+        problems.push(`campo estourando o pai: ${el.getAttribute('name') ?? el.tagName}`);
+      }
+    }
+    // Respiro mínimo entre blocos: formulário e botão de adicionar
+    // solto nunca colados no vizinho (botão colado, 21/12/2026).
+    const blocks = [...document.querySelectorAll<HTMLElement>('form.form, .add-vendor')].filter(visible);
+    for (const el of blocks) {
+      const rect = el.getBoundingClientRect();
+      const prev = el.previousElementSibling as HTMLElement | null;
+      const next = el.nextElementSibling as HTMLElement | null;
+      if (prev && visible(prev)) {
+        const gap = rect.top - prev.getBoundingClientRect().bottom;
+        if (gap < 12) problems.push(`respiro acima de ${Math.round(gap)}px: ${el.className}`);
+      }
+      if (next && visible(next)) {
+        const gap = next.getBoundingClientRect().top - rect.bottom;
+        if (gap < 12) problems.push(`respiro abaixo de ${Math.round(gap)}px: ${el.className}`);
+      }
+    }
     return problems;
   });
 }
@@ -353,6 +382,13 @@ for (const viewport of [
     await page.waitForTimeout(300);
     await shot(page, info, `${viewport.name}-casamento-card-expandido`);
     expect(await layoutProblems(page), `layout card expandido (${viewport.name})`).toEqual([]);
+
+    await firstCard.getByRole('button', { name: 'Apagar', exact: true }).click();
+    await expect(page.getByRole('alertdialog')).toBeVisible();
+    await page.waitForTimeout(300);
+    await shot(page, info, `${viewport.name}-casamento-dialogo-apagar`);
+    expect(await layoutProblems(page), `layout diálogo apagar (${viewport.name})`).toEqual([]);
+    await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
 
     await page.getByRole('button', { name: 'Adicionar fornecedor' }).first().click();
     await page.waitForTimeout(300);

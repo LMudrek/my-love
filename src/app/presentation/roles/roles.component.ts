@@ -113,7 +113,7 @@ import { RoleCardComponent } from '@presentation/shared/role-card/role-card.comp
         border: 1px solid var(--beige);
         border-radius: 6px;
         padding: 16px;
-        margin-bottom: 8px;
+        margin-bottom: 16px;
       }
       .row {
         display: grid;
