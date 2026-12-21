@@ -1,0 +1,143 @@
+// Usuário sintético pós-deploy (incidente 20/12/2026).
+//
+// HTTP 200 + /api/health não enxergam layout quebrado: o CSP de produção
+// bloqueava os <style> de componente do Angular e a home subiu sem CSS de
+// componente com todos os checks verdes. Este script abre a home de
+// PRODUÇÃO num Chromium real e assertiva o que um usuário vê: página
+// carrega, sem violações de CSP, estilos de componente aplicados
+// (computed styles), elementos-chave visíveis. Salva screenshot sempre.
+//
+// Só leitura: não cria central, não dispara sync — não consome o budget
+// de rate limit do Worker.
+//
+// O Cloudflare Pages publica de forma assíncrona após o push na main,
+// então a checagem repete por alguns minutos até a nova versão responder
+// (ou desistir e falhar alto). Variáveis:
+//   SYNTHETIC_URL          alvo (padrão: produção)
+//   SYNTHETIC_ATTEMPTS     tentativas (padrão: 10)
+//   SYNTHETIC_INTERVAL_MS  intervalo entre tentativas (padrão: 30000)
+//   SYNTHETIC_OUT_DIR      pasta do screenshot (padrão: synthetic-results)
+import fs from 'node:fs';
+import path from 'node:path';
+import { chromium } from '@playwright/test';
+
+const URL_ALVO = process.env.SYNTHETIC_URL ?? 'https://my-love-4kk.pages.dev/';
+const ATTEMPTS = Number(process.env.SYNTHETIC_ATTEMPTS ?? 10);
+const INTERVAL_MS = Number(process.env.SYNTHETIC_INTERVAL_MS ?? 30_000);
+const OUT_DIR = process.env.SYNTHETIC_OUT_DIR ?? 'synthetic-results';
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function checkOnce(browser, attempt) {
+  const problems = [];
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const cspErrors = [];
+  page.on('console', (msg) => {
+    if (/content security policy|refused to apply/i.test(msg.text())) cspErrors.push(msg.text());
+  });
+  page.on('pageerror', (err) => problems.push(`pageerror: ${err.message}`));
+
+  try {
+    const response = await page.goto(URL_ALVO, { waitUntil: 'load', timeout: 30_000 });
+    if (!response || response.status() !== 200) {
+      problems.push(`HTTP ${response?.status() ?? 'sem resposta'} em ${URL_ALVO}`);
+    }
+    const csp = response?.headers()['content-security-policy'] ?? '';
+    if (!csp) problems.push('resposta sem header Content-Security-Policy');
+
+    await page
+      .getByRole('heading', { name: 'Vamos fazer juntos' })
+      .waitFor({ state: 'visible', timeout: 15_000 })
+      .catch(() => problems.push('heading "Vamos fazer juntos" não ficou visível'));
+    for (const name of ['Filmes e séries', 'Rolês']) {
+      const visible = await page
+        .getByRole('button', { name })
+        .isVisible()
+        .catch(() => false);
+      if (!visible) problems.push(`botão "${name}" não visível`);
+    }
+
+    const styles = await page
+      .evaluate(() => {
+        const main = document.querySelector('main');
+        const hero = document.querySelector('.hero');
+        const people = document.querySelector('.people');
+        const tab = document.querySelector('.tabs button');
+        if (!main || !hero || !people || !tab) return null;
+        const mainCs = getComputedStyle(main);
+        return {
+          mainMaxWidth: mainCs.maxWidth,
+          mainMarginLeft: parseFloat(mainCs.marginLeft),
+          heroTextAlign: getComputedStyle(hero).textAlign,
+          peopleDisplay: getComputedStyle(people).display,
+          peopleGap: getComputedStyle(people).gap,
+          tabBorderRadius: getComputedStyle(tab).borderRadius,
+          tabMinHeight: getComputedStyle(tab).minHeight,
+        };
+      })
+      .catch(() => null);
+
+    if (!styles) {
+      problems.push('elementos de layout (main/.hero/.people/.tabs) ausentes no DOM');
+    } else {
+      if (styles.mainMaxWidth !== '640px')
+        problems.push(`main max-width=${styles.mainMaxWidth} (esperado 640px; estilo de componente não aplicado?)`);
+      if (!(styles.mainMarginLeft > 0))
+        problems.push(`main margin-left=${styles.mainMarginLeft} (container não centralizado)`);
+      if (styles.heroTextAlign !== 'center')
+        problems.push(`.hero text-align=${styles.heroTextAlign} (esperado center)`);
+      if (styles.peopleDisplay !== 'flex' || styles.peopleGap !== '16px')
+        problems.push(`.people display=${styles.peopleDisplay} gap=${styles.peopleGap} (esperado flex/16px)`);
+      if (styles.tabBorderRadius !== '999px' || styles.tabMinHeight !== '48px')
+        problems.push(
+          `.tabs button border-radius=${styles.tabBorderRadius} min-height=${styles.tabMinHeight} (esperado 999px/48px; botão nativo cru?)`,
+        );
+    }
+
+    if (cspErrors.length) problems.push(`violações de CSP: ${cspErrors.join(' | ')}`);
+
+    fs.mkdirSync(OUT_DIR, { recursive: true });
+    await page.screenshot({ path: path.join(OUT_DIR, 'home.png') });
+    console.log(`[sintético] tentativa ${attempt}: screenshot em ${OUT_DIR}/home.png`);
+  } catch (err) {
+    problems.push(`exceção: ${err.message}`);
+  } finally {
+    await page.close().catch(() => {});
+  }
+  return problems;
+}
+
+const browser = await chromium.launch();
+let lastProblems = [];
+try {
+  for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
+    lastProblems = await checkOnce(browser, attempt);
+    if (lastProblems.length === 0) {
+      console.log(`[sintético] OK: ${URL_ALVO} íntegra (layout + CSP) na tentativa ${attempt}.`);
+      process.exit(0);
+    }
+    console.log(`[sintético] tentativa ${attempt}/${ATTEMPTS} falhou:\n - ${lastProblems.join('\n - ')}`);
+    if (attempt < ATTEMPTS) await sleep(INTERVAL_MS);
+  }
+} finally {
+  await browser.close().catch(() => {});
+}
+
+console.error(
+  [
+    '',
+    '::error::Usuário sintético REPROVOU a produção. A home publicada está quebrada para o usuário.',
+    `Alvo: ${URL_ALVO}`,
+    'Problemas:',
+    ...lastProblems.map((p) => ` - ${p}`),
+    'Screenshot da home no artefato synthetic-home deste run.',
+    '',
+    'Rollback manual (não há rollback automático seguro com os tokens atuais:',
+    'o token de CI da Cloudflare só tem Workers+D1, sem Pages):',
+    ' 1. Cloudflare Dashboard → Workers & Pages → my-love → Deployments →',
+    '    deployment anterior bom → Rollback; ou',
+    ' 2. Reverter o commit na main via PR de revert (o Pages republica sozinho)',
+    '    e acompanhar este workflow ficar verde.',
+  ].join('\n'),
+);
+process.exit(1);

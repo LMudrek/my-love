@@ -12,7 +12,8 @@
     "test:bdd": "npm run test:compile && node test/bdd/run.mjs",
     "test:karma": "ng test",
     "test:e2e": "node test/e2e/check-browser.mjs && npx playwright test",
-    "test:compile": "npx tsc -p tsconfig.tests.json && npx tsc --noEmit -p tsconfig.e2e.json"
+    "test:compile": "npx tsc -p tsconfig.tests.json && npx tsc --noEmit -p tsconfig.e2e.json",
+    "test:synthetic": "node test/synthetic/check-production.mjs"
   },
   "prettier": {
     "printWidth": 100,

@@ -1,0 +1,67 @@
+# Sintético — produção — Central do Casal
+#
+# Usuário sintético pós-deploy (incidente 20/12/2026: home sem CSS de
+# componente em produção com CI, deploy e health todos verdes).
+#
+# Roda a cada push na main (merge de PR) e sob demanda. O front publica
+# pelo Cloudflare Pages (integração Git externa, assíncrona), então a
+# checagem repete por alguns minutos até a nova versão responder. Ela
+# abre https://my-love-4kk.pages.dev num Chromium real e assertiva o que
+# o usuário vê: sem violações de CSP, estilos de componente aplicados,
+# elementos-chave visíveis. Screenshot sempre como artefato.
+#
+# Se falhar, este job fica VERMELHO — é o alerta (o GitHub notifica os
+# watchers do repo) — com screenshot e diagnóstico no log.
+#
+# Rollback automático NÃO existe aqui de propósito: o token de CI da
+# Cloudflare só tem escopo Workers+D1 (sem Pages) e revert automático de
+# commit sem desenho seguro pode piorar o incidente. O log da falha traz
+# o passo a passo do rollback manual (dashboard do Pages ou PR de revert).
+#
+# Só leitura da home: não cria central nem dispara sync, para não
+# consumir o budget de rate limit do Worker.
+name: Sintético — produção
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: synthetic-production
+  cancel-in-progress: false
+
+jobs:
+  synthetic:
+    name: Usuário sintético (home em produção)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Configurar Node 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+
+      - name: Instalar dependências (npm install)
+        run: npm install
+
+      - name: Instalar Chromium (Playwright)
+        run: npx playwright install --with-deps chromium
+
+      - name: Checar a home em produção (layout + CSP)
+        run: npm run test:synthetic
+
+      - name: Subir screenshot da home
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: synthetic-home
+          path: synthetic-results/
+          retention-days: 14
+          if-no-files-found: ignore

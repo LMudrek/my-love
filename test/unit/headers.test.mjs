@@ -8,7 +8,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const headers = readFileSync(join(root, 'public', '_headers'), 'utf8');
 
 const EXPECTED_CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; " +
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
   'font-src https://fonts.gstatic.com; connect-src \'self\' ' +
   'https://central-do-casal-api.leoonardomudrek.workers.dev https://api.tvmaze.com ' +
   'https://api.themoviedb.org https://image.tmdb.org; img-src \'self\' https:; ' +
@@ -42,12 +42,17 @@ test('Content-Security-Policy cobre todos os recursos que o app carrega', () => 
 test('CSP: script-src só permite o próprio domínio (sem inline, sem CDN)', () => {
   const csp = headerValue('Content-Security-Policy');
   assert.match(csp, /(^|;\s*)script-src 'self'(;|$)/);
-  assert.doesNotMatch(csp, /'unsafe-inline'|'unsafe-eval'/);
+  const scriptSrc = csp.split(';').map((d) => d.trim()).find((d) => d.startsWith('script-src'));
+  assert.doesNotMatch(scriptSrc, /'unsafe-inline'|'unsafe-eval'/);
 });
 
-test('CSP: style-src permite o CSS do Google Fonts usado em index.html', () => {
+test('CSP: style-src permite Google Fonts e os <style> de componente do Angular', () => {
+  // Angular injeta os estilos de componente (styles: [...]) como <style>
+  // em runtime; sem 'unsafe-inline' em style-src o navegador bloqueia
+  // TODOS eles e a interface perde o layout (incidente 20/12/2026).
+  // script-src segue estrito, sem inline.
   const csp = headerValue('Content-Security-Policy');
-  assert.match(csp, /style-src 'self' https:\/\/fonts\.googleapis\.com/);
+  assert.match(csp, /style-src 'self' 'unsafe-inline' https:\/\/fonts\.googleapis\.com/);
 });
 
 test('CSP: font-src permite as fontes do Google Fonts', () => {
