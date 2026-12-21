@@ -243,3 +243,5 @@ last-write-wins atual. As respostas de adicionar/editar trazem
 
 Spec, desenho e tasks: `.specs/features/mcp/` e
 `.specs/features/mcp-hardening/` (SPEC/DESIGN/TASKS) e ADR-012.
+Testes da camada (E2E MCP local, contrato live, smoke pós-deploy):
+`TESTING.md`.

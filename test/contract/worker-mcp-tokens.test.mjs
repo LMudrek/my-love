@@ -1,56 +1,26 @@
-// Contrato do endurecimento do MCP (REQ-HARD-01..32) contra o Worker:
-// token MCP escopado/revogável/curto, proibições estruturais,
-// confirmado/simular e conflito otimista. Probe pula sozinho contra
-// Worker ainda sem o endurecimento (CI roda contra produção antes do
-// deploy) e ativa depois. Centrais descartáveis reusadas no arquivo
-// (orçamento de creates/joins do IP).
+// Contrato do endurecimento do MCP (REQ-HARD-01..32) contra o Worker
+// LIVE: token MCP escopado/revogável/curto, proibições estruturais,
+// confirmado/simular e conflito otimista. Centrais descartáveis
+// reusadas no arquivo (orçamento de creates/joins do IP). O ciclo
+// profundo contra o código do PR é a suíte E2E local
+// (test/e2e-mcp/); aqui fica o que só o publicado prova.
+//
+// Fase Test as Code: cliente compartilhado (test/support/mcp-client.ts)
+// e sonda de transição removida — o endurecimento está em produção
+// desde os PRs #29–#30. Mudança futura incompatível reintroduz sonda
+// na mesma PR (ver TESTING.md).
 import { before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { McpClient, expectStructured, expectToolError } from '../support/mcp-client.ts';
 
 const WORKER_URL =
   process.env.WORKER_URL ?? 'https://central-do-casal-api.leoonardomudrek.workers.dev';
 
-let rpcSeq = 0;
-async function rpc(method, params, { token, headers = {} } = {}) {
-  const allHeaders = { 'Content-Type': 'application/json', ...headers };
-  if (token) allHeaders.Authorization = `Bearer ${token}`;
-  const res = await fetch(`${WORKER_URL}/mcp`, {
-    method: 'POST',
-    headers: allHeaders,
-    body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcSeq, method, params }),
-  });
-  const json = await res.json().catch(() => null);
-  return { status: res.status, headers: res.headers, json };
-}
-
-function callTool(name, args, options = {}) {
-  return rpc('tools/call', { name, arguments: args }, options);
-}
-
-function structured(res) {
-  assert.equal(res.status, 200, JSON.stringify(res.json));
-  assert.equal(res.json.result.isError, false, JSON.stringify(res.json));
-  return res.json.result.structuredContent;
-}
-
-function toolErrorText(res) {
-  assert.equal(res.status, 200, JSON.stringify(res.json));
-  assert.equal(res.json.result.isError, true, JSON.stringify(res.json));
-  return res.json.result.content[0].text;
-}
-
-async function rest(path, { method = 'GET', token, body } = {}) {
-  const res = await fetch(`${WORKER_URL}${path}`, {
-    method,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const json = await res.json().catch(() => null);
-  return { status: res.status, headers: res.headers, json };
-}
+const client = new McpClient(WORKER_URL);
+const callTool = (name, args, options) => client.callTool(name, args, options);
+const structured = expectStructured;
+const toolErrorText = expectToolError;
+const rest = (path, options) => client.rest(path, options);
 
 async function createCentralRest(person = 'leonardo') {
   const created = await rest('/api/couple', { method: 'POST', body: { person } });
@@ -62,21 +32,7 @@ async function issueToken(memberToken, body) {
   return rest('/api/mcp-tokens', { method: 'POST', token: memberToken, body });
 }
 
-// Probe: o schema publicado já conhece mcpToken/confirmado?
-const probe = await rpc('tools/list', {});
-const HAS_HARDENING =
-  probe.status === 200 &&
-  (probe.json?.result?.tools ?? []).some(
-    (t) => t.name === 'item_remover' && 'confirmado' in t.inputSchema.properties,
-  );
-const SKIP = !HAS_HARDENING
-  ? 'Worker sem endurecimento MCP — aguardando deploy da fase'
-  : false;
-console.log(
-  `[probe] endurecimento MCP em ${WORKER_URL}: ${HAS_HARDENING ? 'presente' : 'ausente — testes pulados'}`,
-);
-
-describe('contrato endurecimento MCP', { skip: SKIP }, () => {
+describe('contrato endurecimento MCP', () => {
   let centralA;
   let centralB;
   let juliaMember;

@@ -18,16 +18,19 @@
 # commit sem desenho seguro pode piorar o incidente. O log da falha traz
 # o passo a passo do rollback manual (dashboard do Pages ou PR de revert).
 #
-# Pós-deploy é só leitura da home. O agendado (6 h) também exercita a
-# API numa central descartável própria — nunca a central do casal.
+# Pós-deploy: leitura da home + smoke MCP (ciclo mínimo do agente
+# numa central descartável, 1 create — fase Test as Code). O agendado
+# (6 h) também exercita a API/sync numa central descartável própria.
+# Nunca a central do casal.
 name: Sintético — produção
 
 on:
   push:
     branches: [main]
   # Monitoramento contínuo (fase Observability): a cada 6 h, site + API.
-  # Pós-deploy (push) roda só o site, para não criar central descartável
-  # a cada merge; o agendado cobre a API (4 creates/dia, desprezível).
+  # Pós-deploy (push): site + smoke MCP (1 central descartável por
+  # merge, desprezível no limite de 50 creates/h/IP); o check de
+  # API/sync completo fica no agendado (4 creates/dia).
   schedule:
     - cron: '17 */6 * * *'
   workflow_dispatch:
@@ -65,6 +68,13 @@ jobs:
       - name: Checar a API em produção (central descartável)
         if: github.event_name != 'push'
         run: node test/synthetic/check-api.mjs
+
+      # Smoke MCP pós-deploy e agendado (fase Test as Code): ciclo
+      # mínimo do agente contra o Worker publicado, central
+      # descartável. A sonda inicial repete por ~1 min (o deploy do
+      # Worker roda em paralelo); falha depois disso é alerta.
+      - name: Smoke MCP em produção (central descartável)
+        run: npm run test:synthetic:mcp
 
       - name: Subir screenshot da home
         if: always()

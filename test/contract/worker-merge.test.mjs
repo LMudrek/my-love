@@ -156,12 +156,10 @@ describe('contrato do merge do Worker live (F4)', () => {
   });
 
   // Correção feita na F6 (21/12/2026): o `readState` do Worker ordena
-  // por (createdAt, id) antes de responder. O cenário segue pulado
-  // neste PR porque o CI de PR roda o contrato contra o Worker LIVE
-  // (ainda sem a correção até o deploy do merge) — ativar (trocar
-  // it.skip por it) no primeiro PR depois do deploy da F6, sem mudar
-  // as asserções: ele é o critério de aceite da correção.
-  it.skip('ordem estável: após PUT/GET entre dois tokens, a ordem da lista é a mesma nos dois', async () => {
+  // por (createdAt, id) antes de responder. Ativado na fase Test as
+  // Code (a F6 já está deployada há vários PRs): é o critério de
+  // aceite da correção, sem mudar as asserções originais.
+  it('ordem estável: após PUT/GET entre dois tokens, a ordem da lista é a mesma nos dois', async () => {
     const a = await createCouple('leonardo');
     const bToken = await joinCouple(a.code, 'julia');
 
