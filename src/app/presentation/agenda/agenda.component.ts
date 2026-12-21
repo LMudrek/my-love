@@ -158,7 +158,7 @@ import {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        margin-bottom: 8px;
+        margin-bottom: 16px;
       }
       .month {
         margin: 0;

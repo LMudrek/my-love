@@ -70,6 +70,20 @@ textarea {
   max-width: 100%;
 }
 
+/* Input date/time do iOS Safari tem largura intrínseca e estoura o
+   card sem appearance:none + contenção explícita (print 21/12/2026). */
+input[type='date'],
+input[type='time'] {
+  appearance: none;
+  min-inline-size: 0;
+  inline-size: 100%;
+  text-align: left;
+}
+
+label {
+  min-width: 0;
+}
+
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,
