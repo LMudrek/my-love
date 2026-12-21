@@ -8,7 +8,7 @@ test('Desejos: adicionar com de quem/preço/link, avançar, editar, apagar e car
   await page.goto('/');
   await page.getByRole('button', { name: 'Desejos', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Desejos', exact: true })).toBeVisible();
-  await expect(page.getByText('Nada por aqui ainda.')).toBeVisible();
+  await expect(page.getByText('Nenhum desejo ainda')).toBeVisible();
 
   await page.getByLabel('Desejo', { exact: true }).fill('Kindle Paperwhite');
   await page.getByLabel('De quem').selectOption('julia');

@@ -10,7 +10,7 @@ test('Viagens: adicionar, avançar estado, editar, apagar e reflexo no Início/A
   await page.goto('/');
   await page.getByRole('button', { name: 'Viagens', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Viagens', exact: true })).toBeVisible();
-  await expect(page.getByText('Nada por aqui ainda.')).toBeVisible();
+  await expect(page.getByText('Nenhuma viagem ainda')).toBeVisible();
 
   await page.getByLabel('Destino', { exact: true }).fill('Lisboa');
   await page.getByLabel('País (opcional)').fill('Portugal');

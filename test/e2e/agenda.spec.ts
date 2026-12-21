@@ -7,7 +7,7 @@ test('Agenda: calendário, criar, editar e apagar compromisso', async ({ page })
   await page.goto('/');
   await page.getByRole('button', { name: 'Agenda', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Agenda', exact: true })).toBeVisible();
-  await expect(page.getByText('Nada por aqui ainda.')).toBeVisible();
+  await expect(page.getByText('Nenhum compromisso neste mês')).toBeVisible();
 
   // Validação: sem nome/data não salva, com o motivo visível.
   await expect(page.getByRole('button', { name: 'Adicionar compromisso' })).toBeDisabled();
@@ -42,7 +42,7 @@ test('Agenda: calendário, criar, editar e apagar compromisso', async ({ page })
     .getByRole('button', { name: 'Apagar' })
     .click();
   expect(await dialogText).toContain('Apagar o compromisso "Dentista (remarcado)"?');
-  await expect(page.getByText('Nada por aqui ainda.')).toBeVisible();
+  await expect(page.getByText('Nenhum compromisso neste mês')).toBeVisible();
 });
 
 test('Agenda: aniversário aparece todo ano e navegação de mês funciona', async ({ page }) => {
@@ -55,13 +55,13 @@ test('Agenda: aniversário aparece todo ano e navegação de mês funciona', asy
   await page.goto('/');
   await page.getByRole('button', { name: 'Agenda', exact: true }).click();
   // Mês atual: ainda não é o mês do aniversário.
-  await expect(page.getByText('Nada por aqui ainda.')).toBeVisible();
+  await expect(page.getByText('Nenhum compromisso neste mês')).toBeVisible();
   await page.getByRole('button', { name: 'Próximo mês' }).click();
   const card = page.locator('app-agenda-card', { hasText: 'Aniversário da Júlia' });
   await expect(card).toBeVisible();
   await expect(card).toContainText('Aniversário');
   await page.getByRole('button', { name: 'Mês anterior' }).click();
-  await expect(page.getByText('Nada por aqui ainda.')).toBeVisible();
+  await expect(page.getByText('Nenhum compromisso neste mês')).toBeVisible();
 });
 
 test('Agenda sincroniza entre dois aparelhos', async ({ browser }) => {

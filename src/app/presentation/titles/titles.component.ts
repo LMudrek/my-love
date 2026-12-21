@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { EmptyStateComponent } from '@presentation/shared/empty-state/empty-state.component';
+import { ModuleHeaderComponent } from '@presentation/shared/module-header/module-header.component';
 import { TitleKind, TitleSearchResult } from '@domain/catalog/title';
 import { TitlesFacade } from './titles.facade';
 import { TitleCardComponent } from '@presentation/shared/title-card/title-card.component';
@@ -13,14 +15,19 @@ import { TitleCardComponent } from '@presentation/shared/title-card/title-card.c
 @Component({
   selector: 'app-titles',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, TitleCardComponent],
+  imports: [FormsModule, TitleCardComponent, ModuleHeaderComponent, EmptyStateComponent],
   template: `
     <section aria-labelledby="titles-heading">
-      <h2 id="titles-heading">Filmes e séries</h2>
-      <p class="intro">
-        Busque uma série, marque quem quer ver. Quando os dois marcarem, ela vai para
-        “Ver juntos”.
-      </p>
+      <app-module-header
+        headingId="titles-heading"
+        eyebrow="Juntos"
+        title="Filmes e séries"
+        purpose="Guardem o que cada um quer ver e descubram o que os dois querem ver juntos."
+        nextStep="busque uma série ou adicione um filme manual e marque quem quer ver."
+      />
+      @if (feedback()) {
+        <p class="feedback" role="status">{{ feedback() }}</p>
+      }
 
       <form class="search" (submit)="search(); $event.preventDefault()">
         <label>
@@ -140,12 +147,10 @@ import { TitleCardComponent } from '@presentation/shared/title-card/title-card.c
       }
 
       @if (facade.titles().length === 0) {
-        <p class="empty">
-          Nada por aqui ainda.
-          <button type="button" class="link" (click)="facade.loadExamples()">
+        <app-empty-state title="Nenhum filme ou série ainda" description="Busque uma série acima ou adicione um filme manual. Depois, cada um marca se quer ver." actionLabel="Adicionar primeiro título" (action)="focusFirstField()" />
+        <p class="empty"><button type="button" class="link" (click)="facade.loadExamples()">
             Ver com exemplos
-          </button>
-        </p>
+          </button></p>
       }
       <p class="credit">
         Dados de séries: TVMaze, licença CC BY-SA. Filme e série adicionados manual
@@ -155,6 +160,8 @@ import { TitleCardComponent } from '@presentation/shared/title-card/title-card.c
   `,
   styles: [
     `
+      .feedback { border-left: 3px solid var(--gold); background: var(--warm-white); color: var(--navy); padding: 12px 16px; margin: 0 0 16px; }
+
       h2 {
         font-size: 30px;
         margin: 8px 0 4px;
@@ -199,8 +206,8 @@ import { TitleCardComponent } from '@presentation/shared/title-card/title-card.c
         padding: 10px 20px;
         border-radius: 999px;
         border: 1.5px solid var(--gold-ink);
-        background: transparent;
-        color: var(--gold-ink);
+        background: var(--gold-ink);
+        color: var(--warm-white);
         font-family: 'EB Garamond', serif;
         font-style: italic;
         font-size: 17px;
@@ -331,6 +338,7 @@ import { TitleCardComponent } from '@presentation/shared/title-card/title-card.c
   ],
 })
 export class TitlesComponent {
+  protected readonly feedback = signal('');
   protected readonly facade = inject(TitlesFacade);
 
   protected readonly query = signal('');
@@ -379,6 +387,7 @@ export class TitlesComponent {
       externalId: r.externalId,
     });
     this.results.set(this.results().filter((x) => x.externalId !== r.externalId));
+    this.feedback.set(`“${r.title}” entrou na lista. Marquem quem quer ver.`);
   }
 
   protected addManual(): void {
@@ -394,5 +403,10 @@ export class TitlesComponent {
     this.manualTitle.set('');
     this.manualYear.set(undefined);
     this.manualWhere.set('');
+    this.feedback.set(`“${title}” entrou na lista. Marquem quem quer ver.`);
+  }
+
+  protected focusFirstField(): void {
+    document.querySelector<HTMLInputElement>('app-titles input[name=query]')?.focus();
   }
 }

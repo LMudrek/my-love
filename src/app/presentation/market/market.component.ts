@@ -6,6 +6,8 @@ import {
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { EmptyStateComponent } from '@presentation/shared/empty-state/empty-state.component';
+import { ModuleHeaderComponent } from '@presentation/shared/module-header/module-header.component';
 import { MarketFacade } from './market.facade';
 import { ConfirmDialogService } from '@presentation/shared/confirm-dialog/confirm-dialog.service';
 import { MarketCardComponent } from '@presentation/shared/market-card/market-card.component';
@@ -24,10 +26,19 @@ import {
 @Component({
   selector: 'app-market',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, MarketCardComponent],
+  imports: [FormsModule, MarketCardComponent, ModuleHeaderComponent, EmptyStateComponent],
   template: `
     <section aria-labelledby="market-heading">
-      <h2 id="market-heading">Mercado</h2>
+      <app-module-header
+        headingId="market-heading"
+        eyebrow="Vida a dois"
+        title="Mercado"
+        purpose="Uma lista só para saber o que falta comprar e o que já está no carrinho."
+        nextStep="adicione o primeiro item que está faltando."
+      />
+      @if (feedback()) {
+        <p class="feedback" role="status">{{ feedback() }}</p>
+      }
 
       <form class="form" (submit)="save(); $event.preventDefault()">
         <label>
@@ -81,7 +92,7 @@ import {
       }
 
       @if (facade.sorted().length === 0) {
-        <p class="empty">Nada por aqui ainda.</p>
+        <app-empty-state title="Lista de mercado vazia" description="Adicione o que está faltando em casa. No mercado, marquem o que já entrou no carrinho." actionLabel="Adicionar primeiro item" (action)="focusFirstField()" />
       } @else {
         <div class="cards">
           @for (item of facade.sorted(); track item.id) {
@@ -98,6 +109,8 @@ import {
   `,
   styles: [
     `
+      .feedback { border-left: 3px solid var(--gold); background: var(--warm-white); color: var(--navy); padding: 12px 16px; margin: 0 0 16px; }
+
       h2 { font-size: 30px; margin: 8px 0 16px; }
       .form { display: grid; gap: 12px; background: var(--warm-white); border: 1px solid var(--beige); border-radius: 6px; padding: 16px; margin-bottom: 16px; }
       .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -105,7 +118,7 @@ import {
       input, select { display: block; width: 100%; margin-top: 4px; padding: 12px; font-family: inherit; font-size: 16px; border: 1px solid var(--beige); border-radius: 6px; background: var(--warm-white); color: var(--navy); }
       .form-actions, .complete { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
       .complete { margin-bottom: 16px; }
-      .primary { min-height: 44px; padding: 10px 20px; border-radius: 999px; border: 1.5px solid var(--gold-ink); background: transparent; color: var(--gold-ink); font-family: 'EB Garamond', serif; font-style: italic; font-size: 17px; cursor: pointer; }
+      .primary { min-height: 44px; padding: 10px 20px; border-radius: 999px; border: 1.5px solid var(--gold-ink); background: var(--gold-ink); color: var(--warm-white); font-family: 'EB Garamond', serif; font-style: italic; font-size: 17px; cursor: pointer; }
       .primary:hover:not(:disabled) { background: var(--gold-ink); color: var(--warm-white); }
       .primary:disabled { opacity: 0.5; cursor: default; }
       .hint, .empty { color: var(--blue-ink); font-style: italic; }
@@ -117,6 +130,7 @@ import {
   ],
 })
 export class MarketComponent {
+  protected readonly feedback = signal('');
   protected readonly facade = inject(MarketFacade);
   private readonly confirmDialog = inject(ConfirmDialogService);
   protected readonly statuses = MARKET_STATUSES;
@@ -141,6 +155,7 @@ export class MarketComponent {
     const editing = this.editing();
     if (editing) this.facade.edit(editing.id, data);
     else this.facade.add(data);
+    this.feedback.set(editing ? `Item “${data.title}” atualizado.` : `Item “${data.title}” entrou na lista.`);
     this.resetForm();
   }
 
@@ -160,6 +175,7 @@ export class MarketComponent {
     const confirmed = await this.confirmDialog.confirm(`Apagar "${item.title}" da lista?`);
     if (confirmed) {
       this.facade.remove(item.id);
+      this.feedback.set(`Item “${item.title}” removido da lista.`);
       if (this.editing()?.id === item.id) this.resetForm();
     }
   }
@@ -172,6 +188,7 @@ export class MarketComponent {
     );
     if (confirmed) {
       this.facade.completePurchase();
+      this.feedback.set(`Compra concluída: ${count} ${count === 1 ? 'item saiu' : 'itens saíram'} da lista.`);
       if (this.editing()?.status === 'no-carrinho') this.resetForm();
     }
   }
@@ -182,5 +199,9 @@ export class MarketComponent {
     this.quantity.set('');
     this.note.set('');
     this.status.set('para-comprar');
+  }
+
+  protected focusFirstField(): void {
+    document.querySelector<HTMLInputElement>('app-market input[name=title]')?.focus();
   }
 }

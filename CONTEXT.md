@@ -14,6 +14,8 @@ de arquitetura estão em `docs/adr/`; a operação em `OBSERVABILITY.md` e
 | Código de convite | 8 caracteres que só servem para ENTRAR na central (expira em 7 dias; gerar novo invalida o anterior) | "senha", "chave" |
 | Token de membro | Credencial de alta entropia guardada no navegador do aparelho; no D1 só o SHA-256. Expira em 90 dias deslizantes | "sessão" sozinho (sessão é o par token + pessoa no aparelho) |
 | Quem é você aqui? | O seletor Leonardo/Júlia que identifica a pessoa daquele aparelho — não é login | "login", "autenticação" |
+| Guia | Orientação de primeiro acesso em 3 passos, local ao aparelho; pode ser pulada e revista, nunca entra no sync | "tour", "tutorial" |
+| Grupos de navegação | Juntos, Vida a dois e Dinheiro — agrupam as 10 seções sem mudar a ordem nem a abertura em Filmes e séries | "menu", "categorias" |
 
 ## Catálogo e rolês (o MVP 1)
 

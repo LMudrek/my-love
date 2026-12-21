@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { EmptyStateComponent } from '@presentation/shared/empty-state/empty-state.component';
+import { ModuleHeaderComponent } from '@presentation/shared/module-header/module-header.component';
 import { AgendaFacade } from './agenda.facade';
 import { AgendaCardComponent } from '@presentation/shared/agenda-card/agenda-card.component';
 import { ConfirmDialogService } from '@presentation/shared/confirm-dialog/confirm-dialog.service';
@@ -21,11 +23,19 @@ import {
 @Component({
   selector: 'app-agenda',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, AgendaCardComponent],
+  imports: [FormsModule, AgendaCardComponent, ModuleHeaderComponent, EmptyStateComponent],
   template: `
     <section aria-labelledby="agenda-heading">
-      <h2 id="agenda-heading">Agenda</h2>
-      <p class="intro">Os compromissos de vocês, mês a mês.</p>
+      <app-module-header
+        headingId="agenda-heading"
+        eyebrow="Juntos"
+        title="Agenda"
+        purpose="Veja os compromissos dos dois mês a mês, sem perder aniversários e datas importantes."
+        nextStep="adicione o próximo compromisso com nome e data."
+      />
+      @if (feedback()) {
+        <p class="feedback" role="status">{{ feedback() }}</p>
+      }
 
       <div class="calendar" aria-label="Calendário mensal">
         <div class="calendar-head">
@@ -112,7 +122,7 @@ import {
 
       <h3 class="list-title">Compromissos de {{ monthLabel() }}</h3>
       @if (monthEvents().length === 0) {
-        <p class="empty">Nada por aqui ainda.</p>
+        <app-empty-state title="Nenhum compromisso neste mês" description="Adicione um compromisso acima ou navegue para outro mês para ver o que vem depois." actionLabel="Preencher compromisso" (action)="focusFirstField()" />
       } @else {
         <div class="cards">
           @for (event of monthEvents(); track event.id + event.date) {
@@ -128,6 +138,8 @@ import {
   `,
   styles: [
     `
+      .feedback { border-left: 3px solid var(--gold); background: var(--warm-white); color: var(--navy); padding: 12px 16px; margin: 0 0 16px; }
+
       h2 {
         font-size: 30px;
         margin: 8px 0 4px;
@@ -160,8 +172,8 @@ import {
         min-height: 44px;
         border-radius: 999px;
         border: 1.5px solid var(--gold-ink);
-        background: transparent;
-        color: var(--gold-ink);
+        background: var(--gold-ink);
+        color: var(--warm-white);
         font-size: 22px;
         cursor: pointer;
       }
@@ -236,8 +248,8 @@ import {
         padding: 10px 20px;
         border-radius: 999px;
         border: 1.5px solid var(--gold-ink);
-        background: transparent;
-        color: var(--gold-ink);
+        background: var(--gold-ink);
+        color: var(--warm-white);
         font-family: 'EB Garamond', serif;
         font-style: italic;
         font-size: 17px;
@@ -293,6 +305,7 @@ import {
   ],
 })
 export class AgendaComponent {
+  protected readonly feedback = signal('');
   protected readonly facade = inject(AgendaFacade);
   private readonly confirmDialog = inject(ConfirmDialogService);
   protected readonly agendaTypes = AGENDA_TYPES;
@@ -338,6 +351,7 @@ export class AgendaComponent {
     } else {
       this.facade.add(data);
     }
+    this.feedback.set(editing ? `Compromisso “${data.title}” atualizado.` : `Compromisso “${data.title}” adicionado à agenda.`);
     this.resetForm();
   }
 
@@ -361,6 +375,7 @@ export class AgendaComponent {
     );
     if (confirmed) {
       this.facade.remove(event.id);
+      this.feedback.set(`Compromisso “${event.title}” apagado.`);
       if (this.editing()?.id === event.id) this.resetForm();
     }
   }
@@ -371,5 +386,9 @@ export class AgendaComponent {
     this.date.set('');
     this.time.set('');
     this.type.set('compromisso');
+  }
+
+  protected focusFirstField(): void {
+    document.querySelector<HTMLInputElement>('app-agenda input[name=title]')?.focus();
   }
 }

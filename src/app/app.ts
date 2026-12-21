@@ -177,7 +177,7 @@ const TAB_GROUPS: TabGroup[] = [
       .hero{padding-top:18px}
       .tabs{display:flex;overflow-x:auto;scroll-snap-type:x proximity;padding:4px 16px 12px;margin-top:16px;scrollbar-width:thin}
       .tab-group{flex:0 0 auto;scroll-snap-align:start}
-      .tab-group-label{text-align:left}
+      .tab-group-label{text-align:left;padding-left:4px}
       .tab-buttons{display:flex}
       .tabs button{flex:0 0 auto;padding-inline:18px}
       main{padding-inline:12px}

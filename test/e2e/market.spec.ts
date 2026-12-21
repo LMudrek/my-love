@@ -8,7 +8,7 @@ test('Mercado: adicionar, carrinho, concluir compra com confirmação apaga só 
   await page.goto('/');
   await page.getByRole('button', { name: 'Mercado', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Mercado', exact: true })).toBeVisible();
-  await expect(page.getByText('Nada por aqui ainda.')).toBeVisible();
+  await expect(page.getByText('Lista de mercado vazia')).toBeVisible();
   await expect(page.getByRole('button', { name: /Concluir compra/ })).toHaveCount(0);
 
   await page.getByLabel('O que falta comprar?').fill('Café');
@@ -73,5 +73,5 @@ test('Mercado: editar, apagar um item e validação de nome', async ({ page }) =
   await card.getByRole('button', { name: 'Apagar' }).click();
   expect(await acceptText).toContain('Apagar "Pão" da lista?');
   await expect(page.locator('app-market-card')).toHaveCount(0);
-  await expect(page.getByText('Nada por aqui ainda.')).toBeVisible();
+  await expect(page.getByText('Lista de mercado vazia')).toBeVisible();
 });

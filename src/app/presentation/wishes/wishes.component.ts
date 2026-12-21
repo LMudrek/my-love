@@ -6,6 +6,8 @@ import {
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { EmptyStateComponent } from '@presentation/shared/empty-state/empty-state.component';
+import { ModuleHeaderComponent } from '@presentation/shared/module-header/module-header.component';
 import { WishesFacade } from './wishes.facade';
 import { ConfirmDialogService } from '@presentation/shared/confirm-dialog/confirm-dialog.service';
 import { WishCardComponent } from '@presentation/shared/wish-card/wish-card.component';
@@ -25,10 +27,19 @@ import {
 @Component({
   selector: 'app-wishes',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, WishCardComponent],
+  imports: [FormsModule, WishCardComponent, ModuleHeaderComponent, EmptyStateComponent],
   template: `
     <section aria-labelledby="wishes-heading">
-      <h2 id="wishes-heading">Desejos</h2>
+      <app-module-header
+        headingId="wishes-heading"
+        eyebrow="Vida a dois"
+        title="Desejos"
+        purpose="Reúnam o que cada um quer e o que é desejo do casal, com preço e link quando houver."
+        nextStep="adicione um desejo e diga de quem ele é."
+      />
+      @if (feedback()) {
+        <p class="feedback" role="status">{{ feedback() }}</p>
+      }
 
       <form class="form" (submit)="save(); $event.preventDefault()">
         <label>
@@ -88,7 +99,7 @@ import {
       </form>
 
       @if (facade.sorted().length === 0) {
-        <p class="empty">Nada por aqui ainda.</p>
+        <app-empty-state title="Nenhum desejo ainda" description="Adicione algo que um de vocês quer ou um desejo dos dois para não perder a ideia." actionLabel="Adicionar primeiro desejo" (action)="focusFirstField()" />
       } @else {
         <div class="cards">
           @for (wish of facade.sorted(); track wish.id) {
@@ -105,13 +116,15 @@ import {
   `,
   styles: [
     `
+      .feedback { border-left: 3px solid var(--gold); background: var(--warm-white); color: var(--navy); padding: 12px 16px; margin: 0 0 16px; }
+
       h2 { font-size: 30px; margin: 8px 0 16px; }
       .form { display: grid; gap: 12px; background: var(--warm-white); border: 1px solid var(--beige); border-radius: 6px; padding: 16px; margin-bottom: 16px; }
       .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
       label { display: block; font-size: 14px; color: var(--blue-ink); text-align: left; }
       input, select { display: block; width: 100%; margin-top: 4px; padding: 12px; font-family: inherit; font-size: 16px; border: 1px solid var(--beige); border-radius: 6px; background: var(--warm-white); color: var(--navy); }
       .form-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-      .primary { min-height: 44px; padding: 10px 20px; border-radius: 999px; border: 1.5px solid var(--gold-ink); background: transparent; color: var(--gold-ink); font-family: 'EB Garamond', serif; font-style: italic; font-size: 17px; cursor: pointer; }
+      .primary { min-height: 44px; padding: 10px 20px; border-radius: 999px; border: 1.5px solid var(--gold-ink); background: var(--gold-ink); color: var(--warm-white); font-family: 'EB Garamond', serif; font-style: italic; font-size: 17px; cursor: pointer; }
       .primary:hover:not(:disabled) { background: var(--gold-ink); color: var(--warm-white); }
       .primary:disabled { opacity: 0.5; cursor: default; }
       .hint, .empty { color: var(--blue-ink); font-style: italic; }
@@ -123,6 +136,7 @@ import {
   ],
 })
 export class WishesComponent {
+  protected readonly feedback = signal('');
   protected readonly facade = inject(WishesFacade);
   private readonly confirmDialog = inject(ConfirmDialogService);
   protected readonly statuses = WISH_STATUSES;
@@ -161,6 +175,7 @@ export class WishesComponent {
     const editing = this.editing();
     if (editing) this.facade.edit(editing.id, data);
     else this.facade.add(data);
+    this.feedback.set(editing ? `Desejo “${data.title}” atualizado.` : `Desejo “${data.title}” adicionado.`);
     this.resetForm();
   }
 
@@ -181,6 +196,7 @@ export class WishesComponent {
     const confirmed = await this.confirmDialog.confirm(`Apagar o desejo "${wish.title}"?`);
     if (confirmed) {
       this.facade.remove(wish.id);
+      this.feedback.set(`Desejo “${wish.title}” apagado.`);
       if (this.editing()?.id === wish.id) this.resetForm();
     }
   }
@@ -192,5 +208,9 @@ export class WishesComponent {
     this.price.set(null);
     this.link.set('');
     this.status.set('quero');
+  }
+
+  protected focusFirstField(): void {
+    document.querySelector<HTMLInputElement>('app-wishes input[name=title]')?.focus();
   }
 }

@@ -6,7 +6,7 @@ test('Gastos: adicionar com data padrão hoje e de quem, editar e apagar', async
   await page.goto('/');
   await page.getByRole('button', { name: 'Gastos', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Gastos', exact: true })).toBeVisible();
-  await expect(page.getByText('Nada por aqui ainda.')).toBeVisible();
+  await expect(page.getByText('Nenhum gasto anotado')).toBeVisible();
 
   // Data nasce hoje.
   const now = new Date();

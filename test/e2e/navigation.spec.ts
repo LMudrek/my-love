@@ -49,7 +49,7 @@ test('Recarregar volta para Filmes e séries e Ver com exemplos preenche', async
 test('Listas vazias mostram textos de vazio', async ({ page }) => {
   await page.goto('/');
 
-  await expect(page.getByText('Nada por aqui ainda.')).toBeVisible();
+  await expect(page.getByText('Nenhum filme ou série ainda')).toBeVisible();
   await expect(page.getByText('Nada sem marcação por aqui.')).toBeVisible();
   await expect(
     page.getByText('Quando os dois marcarem o mesmo título, ele aparece aqui.'),
@@ -57,7 +57,7 @@ test('Listas vazias mostram textos de vazio', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Ver com exemplos' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Rolês' }).click();
-  await expect(page.getByText('Nenhum rolê ainda.')).toBeVisible();
+  await expect(page.getByText('Nenhum rolê ainda', { exact: true })).toBeVisible();
   await expect(page.getByText('Nada sem marcação por aqui.')).toBeVisible();
   await expect(
     page.getByText('Quando os dois marcarem o mesmo rolê, ele aparece aqui.'),

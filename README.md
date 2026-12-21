@@ -8,7 +8,7 @@ Sem conta, sem senha, sem pagamento: cada um se identifica pelo seletor
 central (código de convite de 8 caracteres).
 
 Linguagem do projeto em `CONTEXT.md`, decisões em `docs/adr/`,
-operação em `OBSERVABILITY.md`, release em `RELEASING.md`.
+operação em `OBSERVABILITY.md`, release em `RELEASING.md` e experiência/content design em `UX.md`.
 
 ## O que tem
 
@@ -42,10 +42,16 @@ operação em `OBSERVABILITY.md`, release em `RELEASING.md`.
   campo, tombstones, offline com cache local, export/import JSON
   (v2, import aceita v1) e apagar tudo propagando. Coleção ausente de
   cliente antigo nunca apaga módulo novo (ADR-006).
+- **Onboarding e navegação**: guia de primeiro acesso em 3 passos
+  (pular e rever depois; sessão existente não é interrompida), criar ou
+  entrar com código em caminhos separados, convite copiável/compartilhável
+  e navegação agrupada em Juntos, Vida a dois e Dinheiro.
 - **Design**: mood board do `to-my-love` — creme `#F6F1E4`,
-  azul-marinho `#1B3A5C` (Leo), dourado `#A9852F` (Júlia), Cormorant
-  Garamond nos títulos e EB Garamond no corpo, coluna única, cartões
-  com cantos dourados. Estados vazio / carregando / erro cobertos.
+  azul-marinho `#1B3A5C` (Leo), dourado decorativo `#A9852F` (Júlia) e
+  dourado de texto/controle `#7C6118` para WCAG AA, Cormorant Garamond
+  nos títulos e EB Garamond no corpo. Cada módulo explica o propósito,
+  mostra o próximo passo e usa vazio acionável; salvar/apagar confirma
+  em linguagem do casal.
 
 ## Rodar localmente
 
