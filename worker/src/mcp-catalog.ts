@@ -247,8 +247,10 @@ export function validateCampos(
       return {
         values: {},
         removeKeys: [],
+        // Sem ecoar a chave recebida (higiene do lote corretivo): o erro
+        // lista só o que é aceito, que já é público no schema da tool.
         error:
-          `campo "${key}" não é aceito na coleção "${collection}". ` +
+          `campo não é aceito na coleção "${collection}". ` +
           `Campos aceitos: ${defs.map((d) => d.name).join(', ')}. Nada foi escrito.`,
       };
     }
@@ -479,8 +481,14 @@ function itemInputSchema(mode: 'create' | 'edit'): JsonSchema {
     collection: COLLECTION_SCHEMA,
     campos: {
       type: 'object',
-      description: 'Campos do item, conforme a coleção (allowlist estrita).',
-      additionalProperties: false,
+      description:
+        'Campos do item, conforme a coleção (allowlist estrita por coleção, ' +
+        'detalhada nos ramos oneOf deste schema).',
+      // Permissivo de propósito: a forma fechada por coleção está nos
+      // ramos oneOf abaixo. Declarar additionalProperties:false aqui,
+      // sem properties, fazia validador JSON Schema estrito recusar
+      // qualquer campo válido antes da chamada (lote corretivo).
+      additionalProperties: true,
     },
     marcadoPorMim: {
       type: 'boolean',
@@ -506,6 +514,7 @@ function itemInputSchema(mode: 'create' | 'edit'): JsonSchema {
   );
   // Forma precisa por coleção: cada ramo fixa a coleção e os campos dela.
   schema['oneOf'] = COLLECTION_KEYS.map((key) => ({
+    type: 'object',
     properties: {
       collection: { const: key },
       campos: camposSchema(key, mode),

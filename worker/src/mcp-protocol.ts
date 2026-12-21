@@ -69,7 +69,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function jsonResponse(body: unknown, status: number, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'Content-Type': 'application/json', ...headers },
+    // no-store em toda resposta do /mcp: corpo de tool pode carregar
+    // token/código/dado do casal e nunca pode parar em cache.
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers },
   });
 }
 
@@ -110,6 +112,49 @@ export async function handleMcpRequest(
   deps: McpProtocolDeps,
   ctx: ToolCallContext,
 ): Promise<McpHandleResult> {
+  try {
+    return await handleMcpRequestInner(req, deps, ctx);
+  } catch {
+    // Exceção interna fora do dispatch (leitura de corpo, limite de
+    // protocolo, D1): -32603 genérico em JSON-RPC, com rótulos fechados
+    // para o log — nunca o 500 fora de protocolo do catch de rota.
+    return done(
+      errorResponse(null, -32603, 'erro interno', 500),
+      'other',
+      'none',
+      'protocol_error',
+    );
+  }
+}
+
+async function handleMcpRequestInner(
+  req: Request,
+  deps: McpProtocolDeps,
+  ctx: ToolCallContext,
+): Promise<McpHandleResult> {
+  // Rejeição de protocolo sem credencial conta no limite de 300/hora
+  // por IP (REQ-MCP-16 emendado): JSON inválido, invalid request,
+  // params inválidos, header divergente e versão não suportada.
+  // Estourou, vira 429 genérico. Rejeição barata que NÃO conta (sem
+  // tocar o D1): Content-Type errado (415), corpo acima do teto (413)
+  // e, na rota, OPTIONS/GET/Origin — documentado na spec.
+  const countedRejection = async (
+    response: Response,
+    mcpMethod: string,
+    mcpTool: string,
+    id: JsonRpcId | null,
+  ): Promise<McpHandleResult> => {
+    const within = await deps.checkProtocolRateLimit(ctx.ip);
+    if (!within) {
+      return done(
+        errorResponse(id, -32000, 'muitas tentativas, tente mais tarde', 429),
+        mcpMethod,
+        mcpTool,
+        'rate_limited',
+      );
+    }
+    return done(response, mcpMethod, mcpTool, 'protocol_error');
+  };
   // Content-Type e teto de corpo antes de parsear (REQ-MCP-02).
   const contentType = (req.headers.get('Content-Type') ?? '').split(';')[0].trim().toLowerCase();
   if (contentType !== 'application/json') {
@@ -142,21 +187,21 @@ export async function handleMcpRequest(
   try {
     parsed = JSON.parse(raw);
   } catch {
-    return done(
+    return countedRejection(
       errorResponse(null, -32700, 'parse error', 400),
       'other',
       'none',
-      'protocol_error',
+      null,
     );
   }
   // Um único objeto JSON-RPC por request: batch (array) e resposta do
   // cliente são recusados sem tocar o D1 (REQ-MCP-01).
   if (!isRecord(parsed) || parsed['jsonrpc'] !== '2.0' || typeof parsed['method'] !== 'string') {
-    return done(
+    return countedRejection(
       errorResponse(null, -32600, 'invalid request', 400),
       'other',
       'none',
-      'protocol_error',
+      null,
     );
   }
   const method = parsed['method'];
@@ -165,11 +210,12 @@ export async function handleMcpRequest(
   const id = parsed['id'];
   const params = parsed['params'];
   if (params !== undefined && !isRecord(params)) {
-    return done(
-      errorResponse(hasId && (typeof id === 'string' || typeof id === 'number') ? id : null, -32602, 'params inválidos', 400),
+    const errorId = hasId && (typeof id === 'string' || typeof id === 'number') ? id : null;
+    return countedRejection(
+      errorResponse(errorId, -32602, 'params inválidos', 400),
       label,
       'none',
-      'protocol_error',
+      errorId,
     );
   }
   const paramsObj: Record<string, unknown> = params ?? {};
@@ -187,21 +233,26 @@ export async function handleMcpRequest(
           'rate_limited',
         );
       }
-      return done(new Response(null, { status: 202 }), label, 'none', 'ok');
+      return done(
+        new Response(null, { status: 202, headers: { 'Cache-Control': 'no-store' } }),
+        label,
+        'none',
+        'ok',
+      );
     }
-    return done(
+    return countedRejection(
       errorResponse(null, -32600, 'invalid request', 400),
       label,
       'none',
-      'protocol_error',
+      null,
     );
   }
   if (typeof id !== 'string' && typeof id !== 'number') {
-    return done(
+    return countedRejection(
       errorResponse(null, -32600, 'invalid request', 400),
       label,
       'none',
-      'protocol_error',
+      null,
     );
   }
 
@@ -226,20 +277,20 @@ export async function handleMcpRequest(
     // Versão sinalizada que não conhecemos: se header e _meta divergem
     // é mismatch; concordando (ou um só), é versão não suportada.
     if (headerVersion !== undefined && metaVersion !== undefined && headerVersion !== metaVersion) {
-      return done(
+      return countedRejection(
         errorResponse(id, -32020, 'header divergente do corpo', 400),
         label,
         'none',
-        'protocol_error',
+        id,
       );
     }
-    return done(
+    return countedRejection(
       errorResponse(id, -32022, 'versão de protocolo não suportada', 400, {
         supported: [...SUPPORTED_VERSIONS],
       }),
       label,
       'none',
-      'protocol_error',
+      id,
     );
   }
 
@@ -262,20 +313,20 @@ export async function handleMcpRequest(
         headerVersion !== MODERN_VERSION &&
         !isLegacyVersion(headerVersion)
       ) {
-        return done(
+        return countedRejection(
           errorResponse(id, -32022, 'versão de protocolo não suportada', 400, {
             supported: [...SUPPORTED_VERSIONS],
           }),
           label,
           'none',
-          'protocol_error',
+          id,
         );
       }
-      return done(
+      return countedRejection(
         errorResponse(id, -32020, 'header divergente do corpo', 400),
         label,
         method === 'tools/call' ? toolLabel(paramsObj['name']) : 'none',
-        'protocol_error',
+        id,
       );
     }
   }
@@ -359,14 +410,26 @@ export async function handleMcpRequest(
       const name = paramsObj['name'];
       const args = paramsObj['arguments'];
       if (typeof name !== 'string' || (args !== undefined && !isRecord(args))) {
-        return done(
+        return countedRejection(
           errorResponse(id, -32602, 'params inválidos: name e arguments (objeto) são esperados', 400),
+          label,
+          toolLabel(name),
+          id,
+        );
+      }
+      let outcome: ToolOutcome;
+      try {
+        outcome = await deps.dispatch(name, args ?? {}, ctx);
+      } catch {
+        // Exceção interna da tool: -32603 genérico, sem stack/SQL, com
+        // mcpMethod/mcpTool fechados para o log (REQ-MCP-09/34).
+        return done(
+          errorResponse(id, -32603, 'erro interno', 500),
           label,
           toolLabel(name),
           'protocol_error',
         );
       }
-      const outcome = await deps.dispatch(name, args ?? {}, ctx);
       const tLabel = toolLabel(name);
       switch (outcome.kind) {
         case 'ok': {

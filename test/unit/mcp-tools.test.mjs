@@ -28,16 +28,29 @@ function makeWorld() {
         : { status: 400, kind: 'invalid' },
     joinCouple: async (code, person) => {
       if (person !== 'leonardo' && person !== 'julia') return { status: 400, kind: 'invalid' };
+      // Espelho do núcleo real: código malformado é 'invalid' (não
+      // conta nos limites do join; conta no de protocolo).
+      if (typeof code !== 'string' || !/^[A-Z2-9]{6,8}$/.test(code)) {
+        return { status: 400, kind: 'invalid' };
+      }
       if (code === 'ABCD2345') {
         return { status: 200, kind: 'ok', data: { coupleId: 'central-a', memberToken: 'tok-ju' } };
       }
       return { status: 404, kind: 'not_found' };
     },
-    regenerateCode: async () => ({
-      status: 200,
-      kind: 'ok',
-      data: { code: 'EFGH2345', codeExpiresAt: 123 },
-    }),
+    // Espelho do núcleo real: limite de 10/hora por central dentro do
+    // regenerateCodeCore, compartilhado entre REST e MCP.
+    regenerateCode: async (coupleId) => {
+      const key = `mcp-code|${coupleId}`;
+      const count = (limits.get(key) ?? 0) + 1;
+      limits.set(key, count);
+      if (count > 10) return { status: 429, kind: 'rate_limited' };
+      return {
+        status: 200,
+        kind: 'ok',
+        data: { code: 'EFGH2345', codeExpiresAt: 123 },
+      };
+    },
     authMember: async (token) => members.get(token) ?? null,
     readState: async (coupleId) => {
       if (!states.has(coupleId)) states.set(coupleId, emptySyncState());
@@ -390,7 +403,10 @@ describe('voto e nota só da pessoa do token (REQ-MCP-25)', () => {
       campos: { title: 'Duna', wantedBy: ['julia'] },
     });
     assert.equal(forged.kind, 'tool_error');
-    assert.match(forged.message, /wantedBy/);
+    // Erro não ecoa a chave recebida (lote corretivo): lista só os
+    // campos aceitos, que são públicos no schema.
+    assert.doesNotMatch(forged.message, /wantedBy/);
+    assert.match(forged.message, /Campos aceitos:/);
   });
 });
 
@@ -476,5 +492,140 @@ describe('leitura, resumos e limites (REQ-MCP-16/26/27/28)', () => {
     world.limits.set('mcp-protocol|203.0.113.7', 300);
     const outcome = await world.call('central_resumo', {}, 'token-inventado');
     assert.equal(outcome.kind, 'rate_limited');
+  });
+});
+
+describe('lote corretivo pré-merge (tools)', () => {
+  it('credencial ausente, malformada, divergente e inexistente contam no limite de protocolo', async () => {
+    const world = makeWorld();
+    const key = 'mcp-protocol|203.0.113.7';
+    const attempts = [
+      () => world.call('central_resumo', {}, null),
+      () =>
+        dispatchTool(world.deps, 'central_resumo', { memberToken: 42 }, {
+          authorization: null,
+          ip: '203.0.113.7',
+        }),
+      () =>
+        dispatchTool(world.deps, 'central_resumo', { memberToken: 'tok-ju' }, {
+          authorization: 'Bearer tok-leo',
+          ip: '203.0.113.7',
+        }),
+      () => world.call('central_resumo', {}, 'token-inventado'),
+      () =>
+        dispatchTool(world.deps, 'central_resumo', {}, {
+          authorization: 'Token abc',
+          ip: '203.0.113.7',
+        }),
+    ];
+    for (const attempt of attempts) {
+      const before = world.limits.get(key) ?? 0;
+      const outcome = await attempt();
+      assert.equal(outcome.kind, 'unauthorized');
+      assert.equal(world.limits.get(key), before + 1, 'cada rejeição conta 1');
+    }
+    // No teto, a rejeição vira rate_limited.
+    world.limits.set(key, 300);
+    const limited = await world.call('central_resumo', {}, null);
+    assert.equal(limited.kind, 'rate_limited');
+  });
+
+  it('tool desconhecida e bootstrap inválido contam no limite de protocolo, sem ecoar entrada', async () => {
+    const world = makeWorld();
+    const key = 'mcp-protocol|203.0.113.7';
+    const unknown = await world.call('apagar_tudo_maligno', {}, null);
+    assert.equal(unknown.kind, 'protocol_error');
+    assert.ok(!unknown.message.includes('apagar_tudo_maligno'));
+    const badPerson = await world.call('central_criar', { person: 'mallory' }, null);
+    assert.equal(badPerson.kind, 'tool_error');
+    const malformedCode = await world.call(
+      'central_entrar',
+      { code: '!!', person: 'julia' },
+      null,
+    );
+    assert.equal(malformedCode.kind, 'tool_error');
+    const unknownArg = await world.call(
+      'central_criar',
+      { person: 'julia', chaveMaligna: 1 },
+      null,
+    );
+    assert.equal(unknownArg.kind, 'protocol_error');
+    assert.ok(!unknownArg.message.includes('chaveMaligna'));
+    assert.equal(world.limits.get(key), 4);
+  });
+
+  it('argumento desconhecido com token conta no limite por central e não ecoa a chave', async () => {
+    const world = makeWorld();
+    const outcome = await world.call('central_resumo', { chaveMaligna: 1 });
+    assert.equal(outcome.kind, 'protocol_error');
+    assert.ok(!outcome.message.includes('chaveMaligna'));
+    assert.equal(world.limits.get('mcp-read|central-a'), 1);
+  });
+
+  it('item não encontrado não ecoa o id recebido', async () => {
+    const world = makeWorld();
+    const outcome = await world.call('item_remover', {
+      collection: 'market',
+      id: 'id-maligno-xyz',
+    });
+    assert.equal(outcome.kind, 'tool_error');
+    assert.ok(!outcome.message.includes('id-maligno-xyz'));
+  });
+
+  it('invariante paidBy vale com null tratado como 0', async () => {
+    const world = makeWorld();
+    const absurd = await world.call('item_adicionar', {
+      collection: 'vendors',
+      campos: {
+        name: 'Foto',
+        status: 'fechado',
+        totalBRL: 16000,
+        paidBRL: 100,
+        paidByLeonardoBRL: 10000,
+        paidByJuliaBRL: null,
+      },
+    });
+    assert.equal(absurd.kind, 'tool_error');
+    assert.equal(world.writes.length, 0);
+    const noPaid = await world.call('item_adicionar', {
+      collection: 'vendors',
+      campos: {
+        name: 'Foto',
+        status: 'fechado',
+        totalBRL: 16000,
+        paidBRL: null,
+        paidByLeonardoBRL: 50,
+      },
+    });
+    assert.equal(noPaid.kind, 'tool_error');
+    assert.equal(world.writes.length, 0);
+    const ok = await world.call('item_adicionar', {
+      collection: 'vendors',
+      campos: {
+        name: 'Foto',
+        status: 'fechado',
+        totalBRL: 16000,
+        paidBRL: 100,
+        paidByLeonardoBRL: 60,
+        paidByJuliaBRL: 40,
+      },
+    });
+    assert.equal(ok.kind, 'ok');
+    const summary = await world.call('casamento_resumo');
+    assert.equal(summary.structured.paidBy.leonardoBRL, 60);
+    assert.ok(
+      summary.structured.paidBy.leonardoBRL + summary.structured.paidBy.juliaBRL <=
+        summary.structured.paidBRL,
+    );
+  });
+
+  it('exceção interna no dispatch vira outcome internal genérico', async () => {
+    const world = makeWorld();
+    world.deps.readState = async () => {
+      throw new Error('D1 explodiu com detalhe interno');
+    };
+    const outcome = await world.call('central_resumo');
+    assert.equal(outcome.kind, 'internal');
+    assert.ok(!JSON.stringify(outcome).includes('explodiu'));
   });
 });

@@ -362,4 +362,153 @@ describe('contrato MCP', { skip: SKIP }, () => {
     assert.equal(divergent.status, 400);
     assert.equal(divergent.json.error.code, -32020);
   });
+
+  it('lote corretivo: no-store, erro sem eco e paidBy absurdo recusado', async () => {
+    const list = await rpc('tools/list', {});
+    assert.equal(list.headers.get('Cache-Control'), 'no-store');
+    const unknownTool = await callTool('tool_maligna_xyz', {}, { token: centralA.memberToken });
+    assert.equal(unknownTool.json.error.code, -32602);
+    assert.ok(!JSON.stringify(unknownTool.json).includes('tool_maligna_xyz'));
+    const unknownArg = await callTool(
+      'central_resumo',
+      { chaveMaligna: 1 },
+      { token: centralA.memberToken },
+    );
+    assert.equal(unknownArg.json.error.code, -32602);
+    assert.ok(!JSON.stringify(unknownArg.json).includes('chaveMaligna'));
+    const absurd = await callTool(
+      'item_adicionar',
+      {
+        collection: 'vendors',
+        campos: {
+          name: 'Absurdo',
+          status: 'fechado',
+          totalBRL: 16000,
+          paidBRL: 100,
+          paidByLeonardoBRL: 10000,
+          paidByJuliaBRL: null,
+        },
+      },
+      { token: centralA.memberToken },
+    );
+    assert.equal(absurd.json.result.isError, true);
+  });
+
+  it('lote corretivo: >1000 tombstones não trava PUT/GET (auto-cura poda os antigos)', async () => {
+    const base = Date.now() - 2000;
+    const deleted = Array.from({ length: 1001 }, (_, i) => ({
+      id: `tomb-lote-${i}`,
+      kind: 'market',
+      deletedAt: base + i,
+    }));
+    const put = await fetch(`${WORKER_URL}/api/sync`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${centralB.memberToken}`,
+      },
+      body: JSON.stringify({ deleted }),
+    });
+    assert.equal(put.status, 200, 'PUT com 1001 tombstones não pode dar 413');
+    const putState = await put.json();
+    assert.equal(putState.deleted.length, 1000);
+    assert.ok(!putState.deleted.some((d) => d.id === 'tomb-lote-0'), 'mais antigo podado');
+    assert.ok(putState.deleted.some((d) => d.id === 'tomb-lote-1000'), 'mais recente fica');
+    const get = await fetch(`${WORKER_URL}/api/sync`, {
+      headers: { Authorization: `Bearer ${centralB.memberToken}` },
+    });
+    assert.equal(get.status, 200);
+    const getState = await get.json();
+    assert.equal(getState.deleted.length, 1000);
+    // PUT de novo (o cliente devolve o estado lido) continua ok.
+    const putAgain = await fetch(`${WORKER_URL}/api/sync`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${centralB.memberToken}`,
+      },
+      body: JSON.stringify(getState),
+    });
+    assert.equal(putAgain.status, 200);
+  });
+
+  it('lote corretivo: carimbo futuro é clampado e não envenena o merge', async () => {
+    const future = Date.UTC(9999, 0, 1);
+    const vendor = (name, stamp) => ({
+      id: 'vendor-clamp',
+      createdAt: stamp,
+      updatedAt: stamp,
+      fieldAt: { name: stamp },
+      name,
+      service: '',
+      contact: '',
+      totalBRL: 100,
+      paidBRL: null,
+      paidByLeonardoBRL: null,
+      paidByJuliaBRL: null,
+      estimatedBRL: null,
+      dueDate: null,
+      notes: '',
+      status: 'fechado',
+    });
+    const putPoison = await fetch(`${WORKER_URL}/api/sync`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${centralB.memberToken}`,
+      },
+      body: JSON.stringify({ vendors: [vendor('Envenenado', future)] }),
+    });
+    assert.equal(putPoison.status, 200);
+    const poisonState = await putPoison.json();
+    const stored = poisonState.vendors.find((v) => v.id === 'vendor-clamp');
+    const ceiling = Date.now() + 15 * 60 * 1000;
+    assert.ok(stored.updatedAt <= ceiling, `updatedAt clampado: ${stored.updatedAt}`);
+    assert.ok(stored.createdAt <= ceiling);
+    assert.ok(stored.fieldAt.name <= ceiling);
+    // Edição legítima posterior ganha o merge (sem clamp, o carimbo do
+    // ano 9999 venceria para sempre). O carimbo da edição também passa
+    // pelo clamp, mas o teto anda com o relógio: fica acima do veneno
+    // clampado instantes antes.
+    const legitStamp = Date.now() + 6 * 60 * 1000;
+    const putLegit = await fetch(`${WORKER_URL}/api/sync`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${centralB.memberToken}`,
+      },
+      body: JSON.stringify({ vendors: [vendor('Corrigido', legitStamp)] }),
+    });
+    assert.equal(putLegit.status, 200);
+    const legitState = await putLegit.json();
+    assert.equal(
+      legitState.vendors.find((v) => v.id === 'vendor-clamp').name,
+      'Corrigido',
+    );
+  });
+
+  it('lote corretivo: regenerate-code REST tem limite de 10/hora compartilhado com o MCP', async () => {
+    const created = await fetch(`${WORKER_URL}/api/couple`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ person: 'leonardo' }),
+    });
+    assert.equal(created.status, 201);
+    const { memberToken } = await created.json();
+    for (let i = 0; i < 10; i++) {
+      const res = await fetch(`${WORKER_URL}/api/couple/regenerate-code`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${memberToken}` },
+      });
+      assert.equal(res.status, 200, `regenerate ${i + 1} de 10`);
+    }
+    const eleventh = await fetch(`${WORKER_URL}/api/couple/regenerate-code`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${memberToken}` },
+    });
+    assert.equal(eleventh.status, 429, '11º regenerate REST na hora é 429');
+    // Mesmo contador: o MCP também está no teto para esta central.
+    const viaMcp = await callTool('central_codigo_novo', {}, { token: memberToken });
+    assert.equal(viaMcp.status, 429, 'central_codigo_novo compartilha o contador');
+  });
 });

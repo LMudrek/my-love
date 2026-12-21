@@ -152,3 +152,14 @@ Alterados: `worker/src/index.ts`, `cors.ts`, `rate-limit.ts`,
 `observability.ts`, `test/unit/observability.test.mjs`, `CONTEXT.md`,
 `OBSERVABILITY.md`, `README.md`. Nenhum arquivo do front, nenhuma
 migração, nenhuma dependência nova.
+
+## T9 — Lote corretivo pré-merge (Judge, 21/12/2026)
+
+Após Verifier (apto com ressalvas), Fool (abusos demonstrados) e Judge
+(não mergear como está): rate limit atômico REST+MCP, rejeições sem
+credencial contando no limite de protocolo, tombstones com auto-cura,
+clamp de carimbos futuros, limite compartilhado no regenerate REST e
+higiene de protocolo (-32603 genérico, schema de `campos` estrito,
+invariante `paidBy*` com null, `no-store`, erro sem eco). Spec emendada
+(REQ-MCP-16/32, riscos do DESIGN, vereditos resumidos). Gate local
+completo e um push na branch do PR #28; merge é do coordenador.

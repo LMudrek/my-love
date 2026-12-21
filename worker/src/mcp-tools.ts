@@ -16,6 +16,7 @@ import {
   type CollectionKey,
   type Person,
 } from './mcp-catalog.ts';
+import { MAX_FUTURE_SKEW_MS } from './validation.ts';
 import {
   MCP_CODE_LIMIT_PER_HOUR,
   MCP_PROTOCOL_LIMIT_PER_HOUR,
@@ -242,6 +243,26 @@ type AuthResult =
   | { ok: true; coupleId: string; person: Person }
   | { ok: false; outcome: ToolOutcome };
 
+/**
+ * Rejeição sem credencial válida conta no limite de protocolo por IP
+ * (300/hora, REQ-MCP-16 emendado): credencial ausente, malformada,
+ * divergente ou inexistente, tool desconhecida e bootstrap com forma
+ * inválida. Estourou o limite, a rejeição vira 429 genérico em vez do
+ * erro original — varredura bate no teto em vez de martelar o D1.
+ */
+async function protocolRejection(
+  deps: McpDeps,
+  ctx: ToolCallContext,
+  outcome: ToolOutcome,
+): Promise<ToolOutcome> {
+  const within = await deps.checkRateLimit(
+    `mcp-protocol|${ctx.ip}`,
+    MCP_PROTOCOL_LIMIT_PER_HOUR,
+    HOUR_MS,
+  );
+  return within ? outcome : { kind: 'rate_limited' };
+}
+
 async function authenticate(
   deps: McpDeps,
   args: Record<string, unknown>,
@@ -255,26 +276,21 @@ async function authenticate(
   const argToken = args['memberToken'];
   // Credencial presente mas malformada conta como inválida (401 genérico,
   // sem distinguir) — nunca como ausência que libera outra via.
+  const unauthorized = async (): Promise<AuthResult> => ({
+    ok: false,
+    outcome: await protocolRejection(deps, ctx, { kind: 'unauthorized' }),
+  });
   if (argToken !== undefined && (typeof argToken !== 'string' || argToken === '')) {
-    return { ok: false, outcome: { kind: 'unauthorized' } };
+    return unauthorized();
   }
   if (headerToken !== null && argToken !== undefined && headerToken !== argToken) {
     // Header e argumento divergentes: recusar, nunca escolher em silêncio.
-    return { ok: false, outcome: { kind: 'unauthorized' } };
+    return unauthorized();
   }
   const token = headerToken ?? (argToken as string | undefined) ?? null;
-  if (!token) return { ok: false, outcome: { kind: 'unauthorized' } };
+  if (!token) return unauthorized();
   const member = await deps.authMember(token, ctx.ip);
-  if (!member) {
-    // Falha de credencial conta no limite de protocolo por IP: varredura
-    // de token bate no 429 em vez de martelar o D1 sem teto.
-    const within = await deps.checkRateLimit(
-      `mcp-protocol|${ctx.ip}`,
-      MCP_PROTOCOL_LIMIT_PER_HOUR,
-      HOUR_MS,
-    );
-    return { ok: false, outcome: within ? { kind: 'unauthorized' } : { kind: 'rate_limited' } };
-  }
+  if (!member) return unauthorized();
   return { ok: true, coupleId: member.coupleId, person: member.person };
 }
 
@@ -297,10 +313,12 @@ function unknownArgError(
   const allowed = new Set<string>([...def.args, ...(def.authenticated ? ['memberToken'] : [])]);
   for (const key of Object.keys(args)) {
     if (!allowed.has(key)) {
+      // Sem ecoar a chave recebida: lista só os argumentos aceitos,
+      // que já são públicos no schema da tool.
       return {
         kind: 'protocol_error',
         code: -32602,
-        message: `argumento "${key}" não é aceito pela tool "${toolName}"`,
+        message: `argumento não aceito nesta tool; aceitos: ${[...allowed].join(', ')}`,
       };
     }
   }
@@ -404,10 +422,13 @@ function applyVoteNote(
 /** Invariantes do domínio que o sanitizador não cobre (nomeando o campo). */
 function domainInvariantError(collection: CollectionKey, item: SyncItem): string | null {
   if (collection === 'vendors') {
-    const paid = item['paidBRL'] as number | null;
-    const leo = item['paidByLeonardoBRL'] as number | null;
-    const julia = item['paidByJuliaBRL'] as number | null;
-    if (paid !== null && leo !== null && julia !== null && leo + julia > paid) {
+    // null conta como 0 (lote corretivo): paidBRL=100 com
+    // paidByLeonardoBRL=10000 e paidByJuliaBRL=null passava e o resumo
+    // reportava quem-pagou absurdo, maior que o total pago.
+    const paid = (item['paidBRL'] as number | null) ?? 0;
+    const leo = (item['paidByLeonardoBRL'] as number | null) ?? 0;
+    const julia = (item['paidByJuliaBRL'] as number | null) ?? 0;
+    if (leo + julia > paid) {
       return 'campos "paidByLeonardoBRL" + "paidByJuliaBRL" não podem passar de "paidBRL". Nada foi escrito.';
     }
   }
@@ -454,7 +475,9 @@ async function removeItem(
   now: number,
 ): Promise<void> {
   const def = collectionDef(collection);
-  const deletedAt = Math.max(now, stamp(item) + 1);
+  // Teto de futuro igual ao da sanitização: item legado com carimbo
+  // envenenado não perpetua o veneno no tombstone.
+  const deletedAt = Math.min(Math.max(now, stamp(item) + 1), now + MAX_FUTURE_SKEW_MS);
   const mutated = cloneState(remote);
   mutated[collection] = mutated[collection].filter((i) => i.id !== item.id);
   mutated.deleted = [
@@ -468,7 +491,10 @@ async function removeItem(
 /** Carimbo efetivo da edição: nunca atrás do item atual (relógio torto). */
 function effectiveNow(deps: McpDeps, existing: SyncItem | undefined): number {
   const now = deps.now();
-  return existing ? Math.max(now, stamp(existing) + 1) : now;
+  if (!existing) return now;
+  // Nunca atrás do item atual, mas com o teto de futuro da
+  // sanitização: carimbo legado envenenado não se perpetua na edição.
+  return Math.min(Math.max(now, stamp(existing) + 1), now + MAX_FUTURE_SKEW_MS);
 }
 
 interface BuildResult {
@@ -555,11 +581,15 @@ async function centralCriar(
   ctx: ToolCallContext,
 ): Promise<ToolOutcome> {
   const unknown = unknownArgError('central_criar', args);
-  if (unknown) return unknown;
+  if (unknown) return protocolRejection(deps, ctx, unknown);
   const result = await deps.createCouple(args['person'], ctx.ip);
   if (result.kind === 'rate_limited') return { kind: 'rate_limited' };
   if (result.kind === 'invalid') {
-    return toolError('campo "person" inválido: esperado "leonardo" ou "julia".');
+    return protocolRejection(
+      deps,
+      ctx,
+      toolError('campo "person" inválido: esperado "leonardo" ou "julia".'),
+    );
   }
   if (result.kind !== 'ok' || !result.data) return { kind: 'internal' };
   return {
@@ -574,16 +604,26 @@ async function centralEntrar(
   ctx: ToolCallContext,
 ): Promise<ToolOutcome> {
   const unknown = unknownArgError('central_entrar', args);
-  if (unknown) return unknown;
+  if (unknown) return protocolRejection(deps, ctx, unknown);
   const result = await deps.joinCouple(args['code'], args['person'], ctx.ip);
   if (result.kind === 'rate_limited') return { kind: 'rate_limited' };
   if (result.kind === 'invalid') {
-    // Person inválido é erro do chamador e pode ser nomeado; código
-    // malformado cai no mesmo erro genérico de inexistente/expirado.
+    // Forma inválida (person ou código malformado) não conta nos
+    // limites do join, que só contam tentativa com formato válido —
+    // conta aqui, no limite de protocolo. Person inválido pode ser
+    // nomeado; código malformado cai no erro genérico.
     if (args['person'] !== 'leonardo' && args['person'] !== 'julia') {
-      return toolError('campo "person" inválido: esperado "leonardo" ou "julia".');
+      return protocolRejection(
+        deps,
+        ctx,
+        toolError('campo "person" inválido: esperado "leonardo" ou "julia".'),
+      );
     }
-    return toolError('central não encontrada ou código expirado');
+    return protocolRejection(
+      deps,
+      ctx,
+      toolError('central não encontrada ou código expirado'),
+    );
   }
   if (result.kind === 'not_found') {
     return toolError('central não encontrada ou código expirado');
@@ -601,21 +641,37 @@ export async function dispatchTool(
   args: Record<string, unknown>,
   ctx: ToolCallContext,
 ): Promise<ToolOutcome> {
+  try {
+    return await dispatchToolInner(deps, name, args, ctx);
+  } catch {
+    // Exceção interna vira erro genérico (o protocolo traduz para
+    // -32603, sem stack nem detalhe de SQL/D1) — nunca vaza para o
+    // catch de rota, que responderia fora do JSON-RPC.
+    return { kind: 'internal' };
+  }
+}
+
+async function dispatchToolInner(
+  deps: McpDeps,
+  name: string,
+  args: Record<string, unknown>,
+  ctx: ToolCallContext,
+): Promise<ToolOutcome> {
   const def = toolDef(name);
   if (!def) {
-    return {
+    // Tool desconhecida: erro genérico, sem ecoar o nome recebido, e
+    // contando no limite de protocolo por IP (rejeição sem credencial).
+    return protocolRejection(deps, ctx, {
       kind: 'protocol_error',
       code: -32602,
-      message: `tool desconhecida: "${name}"`,
-    };
+      message: 'tool desconhecida',
+    });
   }
   if (name === 'central_criar') return centralCriar(deps, args, ctx);
   if (name === 'central_entrar') return centralEntrar(deps, args, ctx);
 
   const auth = await authenticate(deps, args, ctx);
   if (!auth.ok) return auth.outcome;
-  const unknown = unknownArgError(name, args);
-  if (unknown) return unknown;
   const { coupleId, person } = auth;
 
   const isRead = name === 'central_resumo' || name === 'colecao_listar' || name === 'casamento_resumo';
@@ -625,16 +681,19 @@ export async function dispatchTool(
     isRead ? MCP_READ_LIMIT_PER_HOUR : MCP_WRITE_LIMIT_PER_HOUR,
   );
   if (limited) return limited;
+  // Argumento desconhecido com credencial válida conta no limite por
+  // central acima (não fica de graça); sem credencial, quem conta é o
+  // limite de protocolo, no authenticate/bootstrap.
+  const unknown = unknownArgError(name, args);
+  if (unknown) return unknown;
 
   switch (name) {
     case 'central_codigo_novo': {
-      const codeLimited = await checkLimit(
-        deps,
-        `mcp-code|${coupleId}`,
-        MCP_CODE_LIMIT_PER_HOUR,
-      );
-      if (codeLimited) return codeLimited;
+      // O limite de 10/hora por central mora no núcleo compartilhado
+      // com o REST (regenerate-code): um contador só, os dois
+      // transportes contam nele e nenhum vira desvio do outro.
       const result = await deps.regenerateCode(coupleId);
+      if (result.kind === 'rate_limited') return { kind: 'rate_limited' };
       if (result.kind !== 'ok' || !result.data) return { kind: 'internal' };
       return { kind: 'ok', structured: { ...result.data, aviso: CODE_AVICE } };
     }
@@ -768,7 +827,7 @@ export async function dispatchTool(
       const existing = state[collection].find((i) => i.id === id);
       if (!existing && collection !== 'wedding') {
         return toolError(
-          `item "${id}" não encontrado na coleção "${collection}" desta central. Nada foi escrito.`,
+          `item não encontrado na coleção "${collection}" desta central. Nada foi escrito.`,
         );
       }
       if (
@@ -807,7 +866,7 @@ export async function dispatchTool(
       const existing = state[collection].find((i) => i.id === id);
       if (!existing) {
         return toolError(
-          `item "${id}" não encontrado na coleção "${collection}" desta central. Nada foi escrito.`,
+          `item não encontrado na coleção "${collection}" desta central. Nada foi escrito.`,
         );
       }
       await removeItem(deps, coupleId, state, collection, existing, deps.now());
@@ -817,7 +876,7 @@ export async function dispatchTool(
       return {
         kind: 'protocol_error',
         code: -32602,
-        message: `tool desconhecida: "${name}"`,
+        message: 'tool desconhecida',
       };
   }
 }

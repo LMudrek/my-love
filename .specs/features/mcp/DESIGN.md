@@ -280,6 +280,29 @@ testáveis com fakes, no padrão de `observability.ts`/`rate-limit.ts`.
    rede pode duplicar item; o agente confere com `colecao_listar`.
 6. Handler próprio acompanha a spec MCP à mão; revisão futura pode exigir
    ajuste (testes de contrato das duas eras são o alarme).
+7. **Cadeia `central_codigo_novo` → entrar como outra pessoa** (lote
+   corretivo): quem tem um token válido gera código novo e entra como a
+   outra pessoa, ganhando um token dela. Não é escalada nova — token já
+   é credencial total da central e o voto/nota é o único dado por
+   pessoa — mas fica registrado: o limite de 10/hora por central
+   (agora compartilhado com o regenerate REST) é o teto da cadeia, e
+   fechá-la de verdade pede token escopado por pessoa com revogação
+   (fase seguinte abaixo).
+8. **GC de tombstones** (auto-cura do lote corretivo): merge/PUT mantêm
+   só os 1000 tombstones mais recentes. Aparelho offline há muito
+   tempo, ainda com cópia local de item cujo tombstone foi podado,
+   pode ressuscitar esse item antigo no próximo sync dele — o merge
+   não tem mais como saber que ele foi apagado. Trade-off aceito
+   contra a alternativa (central com >1000 tombstones travada com 413
+   para sempre); na prática, 1000 exclusões cobrem anos de uso do
+   casal e o item ressuscitado é visível e removível de novo.
+9. **Fase seguinte nomeada** (não é este PR): token MCP escopado,
+   revogável e de vida curta — credencial própria para agente, separada
+   do token de membro do aparelho, com escopo (leitura/escrita),
+   expiração curta e revogação com UI — mais regra de borda na
+   Cloudflare (rate limiting/WAF na rota `/mcp`) para o flood de
+   rejeição barata (OPTIONS/GET/Origin/415/413) que hoje não toca o D1
+   nem conta em limite da aplicação.
 
 ## Notas de implementação (21/12/2026)
 
@@ -310,3 +333,37 @@ Interpretações fechadas na implementação, sem redesenho:
 - Carimbo de edição/remoção nunca fica atrás do item atual
   (`max(agora, stamp+1)`), para relógio torto de aparelho não fazer a
   edição via MCP perder o merge nem o tombstone falhar.
+
+## Notas do lote corretivo pré-merge (21/12/2026)
+
+Vereditos Verifier (apto com ressalvas), Fool (abusos demonstrados) e
+Judge (mergear só após o lote) estão resumidos na SPEC. Decisões de
+implementação do lote, sem redesenho:
+
+- Rate limit atômico: upsert único com reset de janela no `CASE` +
+  `RETURNING`; fast-path de leitura só rejeita quem já estourou, sem
+  escrever. Tentativa de rajada que passa pelo fast-path e estoura no
+  upsert conta no contador (íntegro, acima do limite) e recebe 429.
+- Contagem de rejeição sem credencial mora onde a rejeição nasce:
+  protocolo (parse/invalid request/params/header/versão) conta no
+  `mcp-protocol.ts`; credencial, tool desconhecida e bootstrap inválido
+  contam no `mcp-tools.ts`. Argumento desconhecido com credencial
+  válida conta no limite por central (o limite roda antes da checagem
+  de argumento). OPTIONS/GET/Origin/415/413 seguem rejeição barata sem
+  D1, documentada no REQ-MCP-16.
+- Auto-cura de tombstones: `capTombstones` poda no merge (a escrita
+  por diferença apaga as linhas excedentes do D1) e na resposta do
+  GET; `readState` devolve tudo para o diff enxergar o excesso.
+- Clamp de futuro com skew de 5 min na sanitização
+  (`validation.ts`); edição/remoção via MCP também têm o teto, para
+  carimbo legado envenenado não se perpetuar.
+- Limite de código novo mora no núcleo `regenerateCodeCore`: REST e
+  MCP compartilham o mesmo contador de 10/hora por central, sem
+  contagem dupla.
+- Schema de `campos`: o topo vira objeto permissivo e os ramos `oneOf`
+  por coleção fecham a forma — cliente JSON Schema estrito aceita a
+  chamada válida e continua recusando campo fora da allowlist
+  (provado com validador estrito mínimo no teste de catálogo).
+- Erro não ecoa entrada: chave de argumento/campo, nome de tool e id
+  de item recebidos não aparecem em mensagem; o erro lista só o que é
+  aceito (público no schema) ou a coleção validada.

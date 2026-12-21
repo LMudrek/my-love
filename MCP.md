@@ -102,8 +102,12 @@ limpe a data com `item_editar`.
   campo para o agente se corrigir.
 - **Rate limits**: criar/entrar reusam os limites do REST por IP
   (mesmas chaves); escrita 300/hora e leitura 600/hora por central;
-  código novo 10/hora por central; protocolo sem credencial 300/hora
-  por IP. Corpo máximo de 64 KB, um item por chamada.
+  código novo 10/hora por central (contador compartilhado com o
+  regenerate do app); protocolo sem credencial 300/hora por IP,
+  contando também rejeição sem credencial (tool desconhecida, token
+  ausente/inválido, JSON inválido). Contadores atômicos: rajada
+  paralela além do limite recebe `429`. Corpo máximo de 64 KB, um item
+  por chamada. Toda resposta `/mcp` é `Cache-Control: no-store`.
 - **Origin**: cliente MCP não é browser e não manda `Origin` — sem
   ela, processa. Com `Origin` fora da allowlist (e fora de
   `localhost`/`127.0.0.1`), é `403` antes de ler corpo ou banco

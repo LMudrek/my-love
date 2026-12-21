@@ -296,3 +296,111 @@ describe('tools/list e canais de erro (REQ-MCP-07/08/09)', () => {
     assert.ok(!JSON.stringify(res.meta).includes('segredo'));
   });
 });
+
+describe('lote corretivo pré-merge (protocolo)', () => {
+  it('rejeições sem credencial contam no limite de protocolo e viram 429 no teto', async () => {
+    let count = 0;
+    const deps = makeDeps({
+      checkProtocolRateLimit: async () => {
+        count += 1;
+        return count <= 3;
+      },
+    });
+    // JSON inválido, invalid request e params inválidos contam.
+    const broken = await rpc(null, { raw: '{quebrado', deps });
+    assert.equal(broken.status, 400);
+    assert.equal(broken.json.error.code, -32700);
+    const invalid = await rpc({ jsonrpc: '1.0', id: 1, method: 'ping' }, { deps });
+    assert.equal(invalid.json.error.code, -32600);
+    const badParams = await rpc(
+      { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 42 } },
+      { deps },
+    );
+    assert.equal(badParams.json.error.code, -32602);
+    assert.equal(count, 3);
+    // No teto, a próxima rejeição vira 429 genérico.
+    const limited = await rpc(null, { raw: '{quebrado', deps });
+    assert.equal(limited.status, 429);
+    assert.equal(limited.meta.outcome, 'rate_limited');
+  });
+
+  it('header divergente e versão não suportada também contam', async () => {
+    let count = 0;
+    const deps = makeDeps({
+      checkProtocolRateLimit: async () => {
+        count += 1;
+        return true;
+      },
+    });
+    const mismatch = await rpc(
+      { jsonrpc: '2.0', id: 1, method: 'tools/list', params: { _meta: MODERN_META } },
+      { deps, headers: { 'MCP-Protocol-Version': '2026-07-28', 'Mcp-Method': 'ping' } },
+    );
+    assert.equal(mismatch.json.error.code, -32020);
+    const unsupported = await rpc(
+      {
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/list',
+        params: { _meta: { 'io.modelcontextprotocol/protocolVersion': '2099-01-01' } },
+      },
+      { deps, headers: { 'MCP-Protocol-Version': '2099-01-01', 'Mcp-Method': 'tools/list' } },
+    );
+    assert.equal(unsupported.json.error.code, -32022);
+    assert.equal(count, 2);
+  });
+
+  it('exceção interna da tool vira -32603 genérico com rótulos de log', async () => {
+    const deps = makeDeps({
+      dispatch: async () => {
+        throw new Error('SQLITE_ERROR: tabela secreta explodiu');
+      },
+    });
+    const res = await rpc(
+      { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'central_resumo', arguments: {} } },
+      { deps },
+    );
+    assert.equal(res.status, 500);
+    assert.equal(res.json.error.code, -32603);
+    assert.equal(res.json.error.message, 'erro interno');
+    assert.ok(!JSON.stringify(res.json).includes('SQLITE'));
+    assert.equal(res.meta.mcpMethod, 'tools/call');
+    assert.equal(res.meta.mcpTool, 'central_resumo');
+  });
+
+  it('exceção fora do dispatch também vira -32603, nunca 500 fora do JSON-RPC', async () => {
+    const deps = makeDeps({
+      checkProtocolRateLimit: async () => {
+        throw new Error('D1 fora do ar');
+      },
+    });
+    const res = await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, { deps });
+    assert.equal(res.status, 500);
+    assert.equal(res.json.jsonrpc, '2.0');
+    assert.equal(res.json.error.code, -32603);
+    assert.ok(!JSON.stringify(res.json).includes('D1'));
+  });
+
+  it('toda resposta /mcp é Cache-Control: no-store (sucesso, erro e 202)', async () => {
+    const ok = await rpc({ jsonrpc: '2.0', id: 1, method: 'ping' });
+    assert.equal(ok.headers.get('Cache-Control'), 'no-store');
+    const broken = await rpc(null, { raw: '{quebrado' });
+    assert.equal(broken.headers.get('Cache-Control'), 'no-store');
+    const note = await rpc({ jsonrpc: '2.0', method: 'notifications/initialized' });
+    assert.equal(note.status, 202);
+    assert.equal(note.headers.get('Cache-Control'), 'no-store');
+    const unauth = await rpc({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: { name: 'central_resumo', arguments: {} },
+    });
+    assert.equal(unauth.status, 401);
+    assert.equal(unauth.headers.get('Cache-Control'), 'no-store');
+  });
+
+  it('erro não ecoa método/tool recebidos', async () => {
+    const res = await rpc({ jsonrpc: '2.0', id: 1, method: 'metodo-maligno-xyz' });
+    assert.ok(!JSON.stringify(res.json).includes('metodo-maligno-xyz'));
+  });
+});

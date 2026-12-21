@@ -65,8 +65,10 @@ Fora de escopo (decisão de segurança, ver DESIGN.md):
 - REQ-MCP-01: `POST /mcp` no Worker existente aceita um único objeto
   JSON-RPC 2.0 por request (request ou notificação). Array (batch),
   resposta JSON-RPC enviada pelo cliente, JSON inválido ou `jsonrpc`
-  diferente de `"2.0"` são recusados sem tocar o D1: parse error `-32700`
-  (HTTP 400), invalid request `-32600` (HTTP 400).
+  diferente de `"2.0"` são recusados sem ler nem escrever dado de
+  central nenhuma: parse error `-32700` (HTTP 400), invalid request
+  `-32600` (HTTP 400). A rejeição conta no limite de protocolo por IP
+  (REQ-MCP-16 emendado pelo lote corretivo pré-merge).
 - REQ-MCP-02: corpo acima de 64 KB → HTTP 413 com erro JSON-RPC genérico,
   checando `Content-Length` e o tamanho lido (mesma técnica do PUT atual).
   `Content-Type` diferente de `application/json` → HTTP 415.
@@ -154,6 +156,24 @@ Fora de escopo (decisão de segurança, ver DESIGN.md):
   600/hora por central; `central_codigo_novo` ainda 10/hora por central;
   métodos de protocolo sem credencial 300/hora por IP. Estouro → HTTP 429
   com erro JSON-RPC genérico, sem dizer qual limite bateu.
+  **Emenda do lote corretivo pré-merge (vereditos abaixo):** todo contador
+  é atômico — incremento em um único upsert
+  (`INSERT ... ON CONFLICT DO UPDATE` com reset de janela no `CASE` +
+  `RETURNING`), decisão pelo valor retornado, fast-path de leitura
+  rejeitando sem escrever quando já estourou; vale para REST e MCP,
+  inclusive o `fail()` do join por (código, IP). Rajada paralela além do
+  limite recebe 429 e o contador fica íntegro (não perde incremento, não
+  zera). E o limite de protocolo de 300/hora por IP conta também as
+  **rejeições sem credencial**: tool desconhecida; credencial ausente,
+  malformada, divergente ou inexistente; JSON inválido e invalid
+  request (inclui params inválidos, header divergente e versão não
+  suportada); bootstrap com forma inválida (person/código malformado,
+  argumento desconhecido). No teto, a rejeição vira 429 genérico.
+  Rejeição barata que **não** conta e não toca o D1: `OPTIONS`, `GET`/
+  outros métodos, `Origin` fora da allowlist (403 antes de corpo/D1),
+  `Content-Type` errado (415) e corpo acima de 64 KB (413) — são
+  recusadas antes de parse e de qualquer leitura; o teto de flood
+  delas é a borda da Cloudflare (fase seguinte nomeada no DESIGN).
 - REQ-MCP-17: uso autenticado via MCP renova o token igual ao REST
   (deslizante de 90 dias, `last_seen_at`/`last_ip`), porque reusa a mesma
   função de auth. Token criado via MCP vale no front e vice-versa: é o
@@ -255,6 +275,20 @@ Fora de escopo (decisão de segurança, ver DESIGN.md):
   de resposta, header ou limite de `/api/*` muda; item criado/editado via
   MCP aparece no app no próximo sync e vice-versa; coleção ausente no PUT
   de cliente antigo continua sem apagar dado criado via MCP.
+  **Exceção declarada (lote corretivo pré-merge):** três bugfixes de
+  segurança em `/api/*`, todos preservando o comportamento legítimo —
+  (1) clamp de carimbo futuro na sanitização do Worker:
+  `deletedAt`/`fieldAt`/`createdAt`/`updatedAt`/`wantedAt` limitados a
+  `now + skew` (skew de 5 min, teto de 15 min), para carimbo envenenado
+  não travar o merge para sempre; (2) auto-cura de tombstones:
+  merge/PUT mantêm os 1000 tombstones mais recentes em vez de 413
+  quando `deleted` passa de 1000, e o GET responde podado — GET/PUT
+  voltam a funcionar numa central envenenada, com o trade-off de
+  ressurreição de item antigo em aparelho muito offline documentado no
+  DESIGN; (3) `POST /api/couple/regenerate-code` ganha o limite de
+  10/hora por central, no mesmo contador do `central_codigo_novo`
+  (antes era ilimitado). Nenhum limite novo no PUT além disso: tetos de
+  coleção e de corpo seguem como estão.
 - REQ-MCP-33: nenhuma migração de D1, nenhum binding novo, nenhuma
   dependência nova no Worker (sem SDK MCP — ver DESIGN). Bundle continua
   na casa das dezenas de KB, muito abaixo do limite do free tier.
@@ -326,3 +360,35 @@ Padrões na criação quando o campo opcional falta: os mesmos do front
 (texto `''`, dinheiro/data `null`, status inicial da coleção). Gasto exige
 `date` explícita — o servidor não chuta "hoje" em UTC no lugar do fuso do
 casal.
+
+## Lote corretivo pré-merge (21/12/2026) — vereditos resumidos
+
+Revisão do PR #28 antes do merge, três papéis independentes:
+
+- **Verifier: APTO COM RESSALVAS.** A implementação cumpre os REQs e o
+  gate, com ressalvas de robustez nos limites e nas bordas de protocolo
+  que o lote abaixo fecha.
+- **Fool: abusos demonstrados.** Rajada paralela furava os rate limits
+  (read-then-write perdia incremento e zerava janela, inclusive no
+  `fail()` do join); rejeição sem credencial (tool desconhecida,
+  credencial ausente/malformada/divergente, JSON inválido) não contava
+  em limite nenhum; central com mais de 1000 tombstones travava o sync
+  com 413 para sempre; carimbo futuro envenenava o merge; regenerate
+  REST ilimitado alimentava a cadeia código-novo → entrar como outra
+  pessoa; exceção interna de tool escapava do JSON-RPC; schema de
+  `campos` recusava chamada válida em cliente estrito; invariante
+  `paidBy*` furava com `null`; resposta `/mcp` sem `no-store`; erro
+  ecoava chave/tool/id recebidos.
+- **Judge: não mergear como está; mergear após este lote único.**
+  Lote obrigatório implementado neste PR: (1) rate limit atômico
+  REST+MCP com teste de rajada paralela; (2) rejeições sem credencial
+  contando no limite de protocolo, com OPTIONS/GET/Origin como
+  rejeição barata sem D1 documentada; (3) tombstones com auto-cura
+  (1000 mais recentes, sem 413) e trade-off documentado; (4) clamp de
+  carimbos futuros e limite compartilhado no regenerate REST, sem
+  limite novo no PUT; (5) higiene de protocolo — `-32603` genérico com
+  log de método/tool, schema de `campos` aceito por cliente estrito,
+  invariante `paidBy*` com `null` como 0, `Cache-Control: no-store` e
+  erro sem ecoar entrada. Cada item tem teste nomeado no relatório do
+  PR. Fase seguinte nomeada no DESIGN: token MCP escopado, revogável e
+  curto + regra de borda na Cloudflare.

@@ -43,9 +43,11 @@ import {
   CREATE_LIMIT_WINDOW_MS,
   JOIN_GLOBAL_LIMIT_PER_10_MIN,
   JOIN_GLOBAL_WINDOW_MS,
+  MCP_CODE_LIMIT_PER_HOUR,
   MCP_LIMIT_WINDOW_MS,
   MCP_PROTOCOL_LIMIT_PER_HOUR,
   checkRateLimit,
+  incrementRateLimitCounter,
 } from './rate-limit.ts';
 import { corsHeaders, isMcpOriginAllowed, mcpCorsHeaders } from './cors.ts';
 import { COLLECTION_KEYS, type CollectionKey, type Person } from './mcp-catalog.ts';
@@ -63,6 +65,7 @@ import {
   MAX_SYNC_BODY_BYTES,
   MODULE_AREAS,
   SANITIZERS,
+  capTombstones,
   sanitizeDeleted,
 } from './validation.ts';
 import {
@@ -154,7 +157,12 @@ function mergeStates(local: SyncState, remote: SyncState): SyncState {
     result[key] = merged;
     for (const item of merged) kept.add(item.id);
   }
-  result.deleted = [...deletedById.values()].filter((d) => !kept.has(d.id));
+  // Auto-cura: só os 1000 tombstones mais recentes sobrevivem ao
+  // merge; central envenenada com mais que isso volta a sincronizar
+  // em vez de tomar 413 para sempre (trade-off na spec, REQ-MCP-32).
+  result.deleted = capTombstones(
+    [...deletedById.values()].filter((d) => !kept.has(d.id)),
+  );
   return result;
 }
 
@@ -551,21 +559,11 @@ async function joinCoupleCore(
   if (attempt && attempt.failures >= MAX_JOIN_FAILURES && now - attempt.windowStart < JOIN_WINDOW_MS) {
     return { status: 429, kind: 'rate_limited' };
   }
+  // Falha conta com o mesmo incremento atômico dos outros limites:
+  // rajada paralela de palpites não perde incremento nem zera a
+  // janela (o read-then-write anterior perdia os dois).
   const fail = async () => {
-    if (!attempt || now - attempt.windowStart >= JOIN_WINDOW_MS) {
-      await db
-        .prepare(
-          'INSERT INTO join_attempts (code, failures, window_start) VALUES (?, 1, ?) ' +
-            'ON CONFLICT(code) DO UPDATE SET failures = 1, window_start = excluded.window_start',
-        )
-        .bind(attemptKey, now)
-        .run();
-    } else {
-      await db
-        .prepare('UPDATE join_attempts SET failures = failures + 1 WHERE code = ?')
-        .bind(attemptKey)
-        .run();
-    }
+    await incrementRateLimitCounter(db, attemptKey, JOIN_WINDOW_MS, now);
   };
   const couple = await db
     .prepare('SELECT id, code_expires_at AS codeExpiresAt FROM couples WHERE code = ?')
@@ -618,6 +616,21 @@ async function handleCoupleJoin(db: D1Database, req: Request): Promise<Response>
  * 8 caracteres para a central, invalida o anterior (REQ-SEC-07).
  */
 async function regenerateCodeCore(db: D1Database, coupleId: string): Promise<CoreResult> {
+  // Limite de 10/hora por central no núcleo, compartilhado entre REST
+  // e central_codigo_novo (mesma chave/contador): nenhum transporte
+  // vira desvio do limite do outro. No REST é bugfix de segurança
+  // declarado na spec (REQ-MCP-32): antes regenerar era ilimitado e a
+  // cadeia código-novo → entrar como outra pessoa não tinha teto.
+  if (
+    !(await checkRateLimit(
+      db,
+      `mcp-code|${coupleId}`,
+      MCP_CODE_LIMIT_PER_HOUR,
+      MCP_LIMIT_WINDOW_MS,
+    ))
+  ) {
+    return { status: 429, kind: 'rate_limited' };
+  }
   const now = Date.now();
   let code = generateInviteCode();
   let updated = false;
@@ -644,6 +657,9 @@ async function regenerateCodeCore(db: D1Database, coupleId: string): Promise<Cor
  */
 async function handleRegenerateCode(db: D1Database, coupleId: string): Promise<Response> {
   const result = await regenerateCodeCore(db, coupleId);
+  if (result.kind === 'rate_limited') {
+    return json({ error: 'muitas tentativas, tente mais tarde' }, 429);
+  }
   if (result.kind !== 'ok' || !result.data) {
     return json({ error: 'não consegui gerar o código, tente de novo' }, 500);
   }
@@ -738,15 +754,21 @@ async function handleMcpRoute(
     ctx.mcpMethod = 'other';
     ctx.mcpTool = 'none';
     ctx.mcpOutcome = 'protocol_error';
-    return json(
+    const res = json(
       { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'origem não permitida' } },
       403,
     );
+    const headers = new Headers(res.headers);
+    headers.set('Cache-Control', 'no-store');
+    return new Response(res.body, { status: res.status, headers });
   }
   const cors = mcpCorsHeaders(req);
   const withMcpCors = (res: Response): Response => {
     const headers = new Headers(res.headers);
     for (const [k, v] of Object.entries(cors)) headers.set(k, v);
+    // Toda resposta do /mcp é no-store (inclusive OPTIONS/405/202):
+    // corpo pode carregar token, código ou dado do casal.
+    headers.set('Cache-Control', 'no-store');
     return new Response(res.body, { status: res.status, headers });
   };
   if (req.method === 'OPTIONS') {
@@ -842,7 +864,10 @@ async function route(req: Request, env: Env, ctx: RequestContext): Promise<Respo
       deleted: state.deleted.length,
       payloadBytes: 0,
     };
-    return withCors(json(state), req);
+    // GET também respeita o teto (auto-cura): D1 legado acima de 1000
+    // tombstones responde só os mais recentes; a poda definitiva das
+    // linhas acontece no próximo PUT, pelo merge + writeStateDiff.
+    return withCors(json({ ...state, deleted: capTombstones(state.deleted) }), req);
   }
   if (url.pathname === '/api/sync' && req.method === 'PUT') {
     // T24 (REQ-SEC-06): 413 se o corpo passa de 256 KB — checa o
@@ -887,8 +912,11 @@ async function route(req: Request, env: Env, ctx: RequestContext): Promise<Respo
       payloadBytes,
     };
     // Tetos por coleção (413). Wedding é singleton: extras inválidos
-    // são descartados na sanitização, sem 413.
-    for (const key of [...COLLECTION_KEYS, 'deleted'] as const) {
+    // são descartados na sanitização, sem 413. `deleted` também não dá
+    // 413: tombstone acima do teto é podado no merge (auto-cura),
+    // senão uma central com >1000 tombstones travava o sync para
+    // sempre. O teto de corpo (256 KB) continua valendo para todos.
+    for (const key of COLLECTION_KEYS) {
       const list = present(key);
       if (list && key !== 'wedding' && list.length > (COLLECTION_LIMITS[key] ?? 0)) {
         return withCors(json({ error: 'estado muito grande' }, 413), req);
