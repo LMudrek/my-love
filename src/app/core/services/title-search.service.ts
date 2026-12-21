@@ -1,6 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
-import { catchError, from, Observable, of, throwError } from 'rxjs';
+import { from, Observable } from 'rxjs';
+import { searchTitles } from '../../application/search/search-titles';
 import { TitleSearchResult } from '../../domain/catalog/title';
 import { TitleSearchPort } from '../../domain/ports/title-search.port';
 import { FallbackSearchAdapter } from '../../infrastructure/search/fallback-search.adapter';
@@ -8,12 +9,12 @@ import { TvMazeSearchAdapter } from '../../infrastructure/search/tvmaze-search.a
 import { TelemetryService } from '../observability/telemetry.service';
 
 /**
- * Casca fina sobre a porta TitleSearchPort (T13): a busca com
- * fallback entre provedores mora no FallbackSearchAdapter.
- * Ordem atual: TVMaze (sem chave) — o TMDB entra na lista quando
- * houver chave (T25), antes do TVMaze.
- * Se todos os provedores falharem, o erro propaga para a UI, que
- * mostra o role="alert" e oferece o cadastro manual (REQ-09, REQ-13).
+ * Casca fina sobre o caso de uso search-titles (T15) + porta
+ * TitleSearchPort (T13): a busca com fallback entre provedores mora no
+ * FallbackSearchAdapter. Ordem atual: TVMaze (sem chave) — o TMDB entra
+ * na lista quando houver chave (T25), antes do TVMaze.
+ * Se todos os provedores falharem, o erro propaga para a UI, que mostra
+ * o role="alert" e oferece o cadastro manual (REQ-09, REQ-13).
  */
 @Injectable({ providedIn: 'root' })
 export class TitleSearchService {
@@ -25,19 +26,21 @@ export class TitleSearchService {
   ]);
 
   search(query: string, kind: 'filme' | 'serie' | 'todos' = 'todos'): Observable<TitleSearchResult[]> {
-    const q = query.trim();
-    if (q.length < 2) return of([]);
-    // O catchError só registra a telemetria e relança — a busca externa
-    // atual (TVMaze) só cobre séries: filmes voltam vazios e a UI
-    // orienta o cadastro manual.
-    return from(this.searchPort.search(q, kind)).pipe(
-      catchError((err: unknown) => {
-        this.telemetry.record(
-          'search_failed',
-          err instanceof Error ? err.message : 'busca externa falhou',
-        );
-        return throwError(() => err);
-      }),
+    return from(
+      searchTitles(
+        {
+          searchPort: this.searchPort,
+          // O gancho só registra a telemetria — o erro continua
+          // propagando para a UI (REQ-13).
+          onError: (err) =>
+            this.telemetry.record(
+              'search_failed',
+              err instanceof Error ? err.message : 'busca externa falhou',
+            ),
+        },
+        query,
+        kind,
+      ),
     );
   }
 }

@@ -2,7 +2,7 @@ import { CurrencyPipe } from '@angular/common';
 import { Component, inject, input } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RoleItem } from '../../domain/catalog/role';
-import { StoreService } from '../../core/services/store.service';
+import { RolesFacade } from '../../presentation/roles/roles.facade';
 
 /** Um rolê na lista: tipo, lugar, custo, data, quem marcou e status. */
 @Component({
@@ -30,7 +30,7 @@ import { StoreService } from '../../core/services/store.service';
             class="want leo"
             [class.on]="item().wantedBy.includes('leonardo')"
             [attr.aria-pressed]="item().wantedBy.includes('leonardo')"
-            (click)="store.toggleRoleWanted(item().id, 'leonardo')"
+            (click)="facade.toggleWanted(item().id, 'leonardo')"
           >
             {{ item().wantedBy.includes('leonardo') ? '✓ Leo quer' : 'Leo quer ir' }}
           </button>
@@ -39,7 +39,7 @@ import { StoreService } from '../../core/services/store.service';
             class="want julia"
             [class.on]="item().wantedBy.includes('julia')"
             [attr.aria-pressed]="item().wantedBy.includes('julia')"
-            (click)="store.toggleRoleWanted(item().id, 'julia')"
+            (click)="facade.toggleWanted(item().id, 'julia')"
           >
             {{ item().wantedBy.includes('julia') ? '✓ Júlia quer' : 'Júlia quer ir' }}
           </button>
@@ -47,13 +47,13 @@ import { StoreService } from '../../core/services/store.service';
         <div class="status-row">
           <label>
             Status
-            <select [ngModel]="item().status" (ngModelChange)="store.setRoleStatus(item().id, $event)">
+            <select [ngModel]="item().status" (ngModelChange)="facade.setStatus(item().id, $event)">
               <option value="ideia">Ideia</option>
               <option value="fazendo">Fazendo</option>
               <option value="feito">Já fomos</option>
             </select>
           </label>
-          <button type="button" class="remove" (click)="store.removeRole(item().id)">Remover</button>
+          <button type="button" class="remove" (click)="facade.remove(item().id)">Remover</button>
         </div>
       </div>
     </article>
@@ -168,7 +168,7 @@ import { StoreService } from '../../core/services/store.service';
 })
 export class RoleCardComponent {
   readonly item = input.required<RoleItem>();
-  protected readonly store = inject(StoreService);
+  protected readonly facade = inject(RolesFacade);
 
   protected isTogether(): boolean {
     const w = this.item().wantedBy;

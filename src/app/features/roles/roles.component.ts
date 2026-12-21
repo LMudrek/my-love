@@ -1,7 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ROLE_TYPES, RoleType } from '../../domain/catalog/role';
-import { StoreService } from '../../core/services/store.service';
+import { RolesFacade } from '../../presentation/roles/roles.facade';
 import { RoleCardComponent } from '../../shared/role-card/role-card.component';
 
 /** Rolês (REQ-06 a 08, 10): ideia → juntos → feito, com tipo, lugar, custo e data. */
@@ -71,10 +71,10 @@ import { RoleCardComponent } from '../../shared/role-card/role-card.component';
         </section>
       }
 
-      @if (store.roles().length === 0) {
+      @if (facade.roles().length === 0) {
         <p class="empty">
           Nenhum rolê ainda.
-          <button type="button" class="link" (click)="store.loadExamples()">
+          <button type="button" class="link" (click)="facade.loadExamples()">
             Ver com exemplos
           </button>
         </p>
@@ -182,7 +182,7 @@ import { RoleCardComponent } from '../../shared/role-card/role-card.component';
   ],
 })
 export class RolesComponent {
-  protected readonly store = inject(StoreService);
+  protected readonly facade = inject(RolesFacade);
   protected readonly roleTypes = ROLE_TYPES;
 
   protected readonly title = signal('');
@@ -192,7 +192,7 @@ export class RolesComponent {
   protected readonly date = signal('');
 
   protected groups = () => {
-    const lists = this.store.roleLists();
+    const lists = this.facade.lists();
     return [
       {
         key: 'unmarked',
@@ -236,7 +236,7 @@ export class RolesComponent {
   protected addRole(): void {
     const title = this.title().trim();
     if (!title) return;
-    this.store.addRole({
+    this.facade.addRole({
       title,
       type: this.type(),
       place: this.place().trim() || undefined,

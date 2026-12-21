@@ -3,10 +3,11 @@ import { mergeSyncStates, SyncState } from '../../domain/sync/merge';
 import { shouldPush } from '../../domain/sync/sync-decision';
 
 /**
- * Motor de sync puro (sem Angular, sem fetch): a máquina de estados que
- * decide quando fazer pull/push. O SyncService é só a casca fina que liga
- * este motor ao StoreService, ao `fetch` e aos sinais do Angular — toda
- * decisão testável vive aqui, rodando com node:test + timers falsos.
+ * Caso de uso sync-now (T15): motor de sync puro (sem Angular, sem
+ * fetch) — a máquina de estados que decide quando fazer pull/push. O
+ * SyncService é só a casca fina que liga este motor ao estado, às
+ * portas e aos sinais do Angular; toda decisão testável vive aqui,
+ * rodando com node:test + timers falsos.
  *
  * Regras (H1/H4/B5/B7):
  * - Um push só acontece quando há algo novo: o estado atual difere do

@@ -8,7 +8,7 @@ Onde a frente de testes escreve os testes de comportamento do app.
   os descobre sozinho. Roda com `npm run test:unit` ou `npm test`.
 - Node puro, sem navegador e sem Karma/Chrome (não há Chrome nesta VM).
 - A lógica pura do app vive em TypeScript (`src/app/domain/**`,
-  `src/app/core/cloud/sync-engine.ts`). Para testá-la
+  `src/app/application/sync/sync-engine.ts`). Para testá-la
   aqui, `npm run test:unit` compila antes com `npx tsc -p
   tsconfig.tests.json` para a pasta temporária `out-tsc/tests/` (já
   ignorada no `.gitignore`) e os testes importam o JS gerado — ex.:

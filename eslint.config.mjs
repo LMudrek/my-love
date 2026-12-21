@@ -171,7 +171,7 @@ export default tseslint.config(
       ],
     },
   },
-  // presentation/ + estrutura atual (features/, shared/, app.ts):
+  // presentation/ (facades) + estrutura atual (features/, shared/, app.ts):
   // UI nunca importa adaptador direto — passa por facade/caso de uso.
   {
     files: [
@@ -188,6 +188,29 @@ export default tseslint.config(
             {
               group: ['**/infrastructure/**', '**/worker/**', '**/test/**'],
               message: 'Apresentação não importa infraestrutura direto.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  // Componentes (features/, shared/, app.ts) falam só com facades (T16):
+  // importar a casca de estado/sync direto é erro. As facades em
+  // presentation/ são a única ponte até a T21 aposentar o core/.
+  {
+    files: ['src/app/features/**/*.ts', 'src/app/shared/**/*.ts', 'src/app/app.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['**/infrastructure/**', '**/worker/**', '**/test/**'],
+              message: 'Apresentação não importa infraestrutura direto.',
+            },
+            {
+              group: ['**/core/services/**'],
+              message: 'Componente fala com a facade da feature (T16), não com o serviço.',
             },
           ],
         },

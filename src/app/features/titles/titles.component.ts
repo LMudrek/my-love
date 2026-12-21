@@ -1,8 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { TitleKind, TitleSearchResult } from '../../domain/catalog/title';
-import { StoreService } from '../../core/services/store.service';
-import { TitleSearchService } from '../../core/services/title-search.service';
+import { TitlesFacade } from '../../presentation/titles/titles.facade';
 import { TitleCardComponent } from '../../shared/title-card/title-card.component';
 
 /**
@@ -126,10 +125,10 @@ import { TitleCardComponent } from '../../shared/title-card/title-card.component
         </section>
       }
 
-      @if (store.titles().length === 0) {
+      @if (facade.titles().length === 0) {
         <p class="empty">
           Nada por aqui ainda.
-          <button type="button" class="link" (click)="store.loadExamples()">
+          <button type="button" class="link" (click)="facade.loadExamples()">
             Ver com exemplos
           </button>
         </p>
@@ -318,8 +317,7 @@ import { TitleCardComponent } from '../../shared/title-card/title-card.component
   ],
 })
 export class TitlesComponent {
-  protected readonly store = inject(StoreService);
-  private readonly searchService = inject(TitleSearchService);
+  protected readonly facade = inject(TitlesFacade);
 
   protected readonly query = signal('');
   protected readonly results = signal<TitleSearchResult[]>([]);
@@ -333,7 +331,7 @@ export class TitlesComponent {
   protected readonly manualWhere = signal('');
 
   protected groups = () => {
-    const lists = this.store.titleLists();
+    const lists = this.facade.lists();
     return [
       {
         key: 'unmarked',
@@ -379,7 +377,7 @@ export class TitlesComponent {
     if (q.length < 2) return;
     this.loading.set(true);
     this.error.set(false);
-    this.searchService.search(q, 'serie').subscribe({
+    this.facade.search(q).subscribe({
       next: (results) => {
         this.results.set(results);
         this.searched.set(true);
@@ -395,7 +393,7 @@ export class TitlesComponent {
   }
 
   protected addFromSearch(r: TitleSearchResult): void {
-    this.store.addTitle({
+    this.facade.addTitle({
       title: r.title,
       kind: r.kind,
       year: r.year,
@@ -410,7 +408,7 @@ export class TitlesComponent {
   protected addManual(): void {
     const title = this.manualTitle().trim();
     if (!title) return;
-    this.store.addTitle({
+    this.facade.addTitle({
       title,
       kind: this.manualKind(),
       year: this.manualYear(),

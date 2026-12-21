@@ -2,7 +2,7 @@ import { Component, inject, input } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { PEOPLE } from '../../domain/catalog/person';
 import { TitleItem } from '../../domain/catalog/title';
-import { StoreService } from '../../core/services/store.service';
+import { TitlesFacade } from '../../presentation/titles/titles.facade';
 import { StarRatingComponent } from '../star-rating/star-rating.component';
 
 /** Um título na lista: pôster, quem marcou, status e notas de 1 a 5. */
@@ -32,7 +32,7 @@ import { StarRatingComponent } from '../star-rating/star-rating.component';
             type="text"
             placeholder="Ex.: Netflix, Prime Video…"
             [ngModel]="item().whereToWatch ?? ''"
-            (ngModelChange)="store.setTitleWhereToWatch(item().id, $event)"
+            (ngModelChange)="facade.setWhereToWatch(item().id, $event)"
           />
         </label>
 
@@ -42,7 +42,7 @@ import { StarRatingComponent } from '../star-rating/star-rating.component';
             class="want leo"
             [class.on]="item().wantedBy.includes('leonardo')"
             [attr.aria-pressed]="item().wantedBy.includes('leonardo')"
-            (click)="store.toggleTitleWanted(item().id, 'leonardo')"
+            (click)="facade.toggleWanted(item().id, 'leonardo')"
           >
             {{ item().wantedBy.includes('leonardo') ? '✓ Leo quer' : 'Leo quer ver' }}
           </button>
@@ -51,7 +51,7 @@ import { StarRatingComponent } from '../star-rating/star-rating.component';
             class="want julia"
             [class.on]="item().wantedBy.includes('julia')"
             [attr.aria-pressed]="item().wantedBy.includes('julia')"
-            (click)="store.toggleTitleWanted(item().id, 'julia')"
+            (click)="facade.toggleWanted(item().id, 'julia')"
           >
             {{ item().wantedBy.includes('julia') ? '✓ Júlia quer' : 'Júlia quer ver' }}
           </button>
@@ -62,14 +62,14 @@ import { StarRatingComponent } from '../star-rating/star-rating.component';
             Status
             <select
               [ngModel]="item().status"
-              (ngModelChange)="store.setTitleStatus(item().id, $event)"
+              (ngModelChange)="facade.setStatus(item().id, $event)"
             >
               <option value="quero">Quero ver</option>
               <option value="assistindo">Assistindo</option>
               <option value="assistido">Já vimos</option>
             </select>
           </label>
-          <button type="button" class="remove" (click)="store.removeTitle(item().id)">
+          <button type="button" class="remove" (click)="facade.remove(item().id)">
             Remover
           </button>
         </div>
@@ -81,7 +81,7 @@ import { StarRatingComponent } from '../star-rating/star-rating.component';
               <app-star-rating
                 [value]="item().ratingLeonardo"
                 label="Nota do Leonardo"
-                (rated)="store.setTitleRating(item().id, 'leonardo', $event)"
+                (rated)="facade.setRating(item().id, 'leonardo', $event)"
               />
             </div>
             <div>
@@ -89,7 +89,7 @@ import { StarRatingComponent } from '../star-rating/star-rating.component';
               <app-star-rating
                 [value]="item().ratingJulia"
                 label="Nota da Júlia"
-                (rated)="store.setTitleRating(item().id, 'julia', $event)"
+                (rated)="facade.setRating(item().id, 'julia', $event)"
               />
             </div>
           </div>
@@ -253,7 +253,7 @@ import { StarRatingComponent } from '../star-rating/star-rating.component';
 })
 export class TitleCardComponent {
   readonly item = input.required<TitleItem>();
-  protected readonly store = inject(StoreService);
+  protected readonly facade = inject(TitlesFacade);
   protected readonly people = PEOPLE;
 
   protected isTogether(): boolean {
