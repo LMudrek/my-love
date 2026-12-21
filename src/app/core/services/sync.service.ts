@@ -2,29 +2,24 @@ import { effect, Injectable, inject, signal } from '@angular/core';
 import { environment } from '../../../environments/environment';
 import { PersonId } from '../../domain/catalog/person';
 import { normalizeInviteCode } from '../../domain/couple/invite-code';
-import { attemptJoin, HttpError, JoinSession } from '../../domain/sync/join-flow';
-import { SyncState } from '../../domain/sync/merge';
+import { attemptJoin, JoinSession } from '../../domain/sync/join-flow';
 import { SyncMode, SyncStatus } from '../../domain/sync/sync-decision';
-import { parseSession } from '../../domain/sync/validation';
+import { CouplePort } from '../../domain/ports/couple.port';
+import { SessionStore } from '../../domain/ports/session-store.port';
+import { SyncPort } from '../../domain/ports/sync.port';
+import { WorkerCoupleAdapter } from '../../infrastructure/http/worker-couple.adapter';
+import { WorkerHttpClient } from '../../infrastructure/http/worker-http-client';
+import { WorkerSyncAdapter } from '../../infrastructure/http/worker-sync.adapter';
+import { LocalStorageSessionStore } from '../../infrastructure/storage/local-storage-session.store';
 import { SyncEngine } from '../cloud/sync-engine';
 import { TelemetryService } from '../observability/telemetry.service';
 import { StoreService } from './store.service';
 
-const COUPLE_KEY = 'central-do-casal-couple-v1';
 const POLL_MS = 15_000;
 
 export type { SyncMode, SyncStatus };
 
 type CoupleSession = JoinSession;
-
-function loadSession(): CoupleSession | null {
-  try {
-    // Validação de forma na borda (T9): sessão corrompida vira null.
-    return parseSession(localStorage.getItem(COUPLE_KEY));
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Sincronização com a nuvem (Cloudflare Worker + D1).
@@ -37,17 +32,30 @@ function loadSession(): CoupleSession | null {
  *
  * A máquina de estados do sync (quando dar push, dedup, eco do effect)
  * vive no SyncEngine puro (`core/cloud/sync-engine.ts`); este serviço é
- * só a casca que liga o motor ao StoreService, ao `fetch` e aos sinais.
+ * só a casca que liga o motor ao StoreService, às portas e aos sinais.
  */
 @Injectable({ providedIn: 'root' })
 export class SyncService {
   private readonly store = inject(StoreService);
   private readonly telemetry = inject(TelemetryService);
 
+  // Portas (T10) + adaptadores (T11/T12): sessão local e HTTP do
+  // Worker atrás de contrato; o fetch mora no WorkerHttpClient.
+  private readonly sessionStore: SessionStore = new LocalStorageSessionStore();
+  private readonly http = new WorkerHttpClient({
+    baseUrl: environment.workerUrl,
+    getToken: () => this.session()?.memberToken ?? null,
+    onFailure: (method, path, detail, correlationId) =>
+      this.telemetry.record('sync_failed', `${method} ${path} ${detail}`, correlationId),
+    onSuccess: (token) => void this.telemetry.flush(token),
+  });
+  private readonly syncPort: SyncPort = new WorkerSyncAdapter(this.http);
+  private readonly couplePort: CouplePort = new WorkerCoupleAdapter(this.http);
+
   readonly enabled = environment.workerUrl.trim().length > 0;
   readonly mode = signal<SyncMode>('local');
   readonly status = signal<SyncStatus>('idle');
-  readonly session = signal<CoupleSession | null>(loadSession());
+  readonly session = signal<CoupleSession | null>(this.sessionStore.load());
   readonly lastSyncAt = signal<number | null>(null);
   /** Verdadeiro quando o Worker respondeu 401: a sessão expirou (B5) e
    * o usuário precisa entrar de novo com o código. */
@@ -55,13 +63,13 @@ export class SyncService {
 
   private pollTimer: ReturnType<typeof setInterval> | null = null;
 
-  /** O motor puro decide push/pull; aqui só ligamos store, fetch e sinais. */
+  /** O motor puro decide push/pull; aqui só ligamos store, portas e sinais. */
   private readonly engine = new SyncEngine({
     getState: () => this.store.exportState(),
     applyState: (state) => this.store.replaceAll(state),
     transport: {
-      get: () => this.callJson<SyncState>('/api/sync', 'GET'),
-      put: (state) => this.callJson<SyncState>('/api/sync', 'PUT', state),
+      get: () => this.syncPort.pull(),
+      put: (state) => this.syncPort.push(state),
     },
     onSessionInvalid: () => this.handleSessionInvalid(),
     onStatus: (status) => this.status.set(status),
@@ -105,11 +113,7 @@ export class SyncService {
   }
 
   async createCouple(person: PersonId): Promise<string> {
-    const data = await this.callJson<{ coupleId: string; code: string; memberToken: string }>(
-      '/api/couple',
-      'POST',
-      { person },
-    );
+    const data = await this.couplePort.create(person);
     this.saveSession({ coupleId: data.coupleId, memberToken: data.memberToken, person, code: data.code });
     this.engine.reset();
     this.sessionExpired.set(false);
@@ -122,7 +126,7 @@ export class SyncService {
   /** Gera um novo código de convite (T23/REQ-SEC-07): o anterior deixa
    * de valer. Atualiza a sessão local para a tela mostrar o código novo. */
   async regenerateCode(): Promise<string> {
-    const data = await this.callJson<{ code: string }>('/api/couple/regenerate-code', 'POST');
+    const data = await this.couplePort.regenerateCode();
     const session = this.session();
     if (session) this.saveSession({ ...session, code: data.code });
     return data.code;
@@ -132,11 +136,7 @@ export class SyncService {
     const normalized = normalizeInviteCode(code);
     const result = await attemptJoin(
       {
-        callJoin: () =>
-          this.callJson<{ coupleId: string; memberToken: string }>('/api/couple/join', 'POST', {
-            code: normalized,
-            person,
-          }),
+        callJoin: () => this.couplePort.join(normalized, person),
         saveSession: (session) => this.saveSession(session),
         onJoined: () => {
           this.engine.reset();
@@ -156,7 +156,7 @@ export class SyncService {
   leaveCouple(): void {
     this.stopPolling();
     this.engine.reset();
-    localStorage.removeItem(COUPLE_KEY);
+    this.sessionStore.clear();
     this.session.set(null);
     this.mode.set('local');
     this.status.set('idle');
@@ -178,11 +178,7 @@ export class SyncService {
   }
 
   private saveSession(session: CoupleSession): void {
-    try {
-      localStorage.setItem(COUPLE_KEY, JSON.stringify(session));
-    } catch {
-      // Sem storage, a sessão vive só em memória nesta aba.
-    }
+    this.sessionStore.save(session);
     this.session.set(session);
   }
 
@@ -194,7 +190,7 @@ export class SyncService {
    */
   private handleSessionInvalid(): void {
     this.stopPolling();
-    localStorage.removeItem(COUPLE_KEY);
+    this.sessionStore.clear();
     this.session.set(null);
     this.mode.set('local');
     this.status.set('error');
@@ -213,56 +209,4 @@ export class SyncService {
     this.pollTimer = null;
   }
 
-  private async callJson<T>(path: string, method: string, body?: unknown): Promise<T> {
-    const res = await this.call(path, method, body);
-    return (await res.json()) as T;
-  }
-
-  private async call(path: string, method: string, body?: unknown): Promise<Response> {
-    const session = this.session();
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8000);
-    // Correlation id por chamada (REQ-OBS-02): liga este erro local ao
-    // log estruturado do Worker. Vai na query (?cid=), não em header
-    // customizado: header novo quebraria o preflight contra Worker
-    // ainda não atualizado (janela de deploy Pages × Worker) e a
-    // sessão ativa do casal não pode quebrar. O Worker aceita header
-    // ou query e devolve em X-Correlation-Id.
-    const correlationId = crypto.randomUUID();
-    try {
-      const res = await fetch(
-        `${environment.workerUrl.replace(/\/$/, '')}${path}?cid=${correlationId}`,
-        {
-          method,
-          headers: {
-            'Content-Type': 'application/json',
-            ...(session ? { Authorization: `Bearer ${session.memberToken}` } : {}),
-          },
-          body: body === undefined ? undefined : JSON.stringify(body),
-          signal: controller.signal,
-        },
-      );
-      if (!res.ok) {
-        this.telemetry.record('sync_failed', `${method} ${path} HTTP ${res.status}`, correlationId);
-        // H3: o erro carrega o status — sem ele, qualquer falha virava
-        // "não encontrei essa central" no componente.
-        throw new HttpError(res.status);
-      }
-      // Sucesso com sessão: aproveita para enviar telemetria pendente
-      // (lote limitado, sem bloquear o sync).
-      if (session) void this.telemetry.flush(session.memberToken);
-      return res;
-    } catch (err) {
-      if (!(err instanceof HttpError)) {
-        this.telemetry.record(
-          'sync_failed',
-          err instanceof Error ? err.message : 'falha de rede no sync',
-          correlationId,
-        );
-      }
-      throw err;
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
 }
