@@ -155,11 +155,12 @@ describe('contrato do merge do Worker live (F4)', () => {
     assert.deepEqual((await getSync(a.token)).titles, []);
   });
 
-  // TODO (correção do merge, fora do escopo da evolução de segurança):
-  // o `readState` do Worker não tem ORDER BY e o SQLite devolve por
-  // `updated_at`, então a ordem embaralha após PUT/GET entre dois tokens.
-  // Cenário pulado até a correção do merge — ele é o critério de aceite
-  // dessa correção (não apagar, não mudar as asserções).
+  // Correção feita na F6 (21/12/2026): o `readState` do Worker ordena
+  // por (createdAt, id) antes de responder. O cenário segue pulado
+  // neste PR porque o CI de PR roda o contrato contra o Worker LIVE
+  // (ainda sem a correção até o deploy do merge) — ativar (trocar
+  // it.skip por it) no primeiro PR depois do deploy da F6, sem mudar
+  // as asserções: ele é o critério de aceite da correção.
   it.skip('ordem estável: após PUT/GET entre dois tokens, a ordem da lista é a mesma nos dois', async () => {
     const a = await createCouple('leonardo');
     const bToken = await joinCouple(a.code, 'julia');

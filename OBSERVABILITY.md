@@ -12,7 +12,7 @@ conteúdo de item, IP ou PII.
 | Logs estruturados JSON (1 por request + eventos do cliente) | Workers Logs (dashboard → Worker → Observability) | máx. 7 dias, 0,5 GB/dia de ingestão |
 | Traces nativos (OTel) Worker→D1 + correlation id front→Worker | Workers Traces; header `X-Correlation-Id` | mesma quota dos logs |
 | Métricas por request (rota/método/status/outcome, duração, payload, contagens) | Analytics Engine, dataset `central_do_casal` | 3 meses, 100 mil pontos/dia |
-| Sintético de site (layout+CSP) | `synthetic.yml` pós-deploy + agendado 6 h | artefato screenshot 14 dias |
+| Sintético de site (layout+CSP, 10 abas desktop + mobile, só leitura) | `synthetic.yml` pós-deploy + agendado 6 h | artefato screenshot 14 dias |
 | Sintético de API (health/criar/join/push/pull, central descartável) | `test/synthetic/check-api.mjs`, agendado 6 h | log do run |
 | Relatório SLI semanal | `sli-report.yml` (segunda-feira) | summary do job |
 | Telemetria do front (erro global, sync/busca) | buffer local 50 → lote autenticado → log `client_event` | a dos logs |

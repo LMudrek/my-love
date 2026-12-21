@@ -57,9 +57,6 @@ export default tseslint.config(
       'playwright-report/**',
       'synthetic-results/**',
       '.angular/**',
-      // worker/src/index.js é código morto (wrangler usa src/index.ts);
-      // a T26 o deleta. Lintar o duplicado só geraria ruído até lá.
-      'worker/src/index.js',
     ],
   },
 
