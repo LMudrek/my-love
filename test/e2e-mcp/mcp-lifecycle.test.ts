@@ -109,6 +109,40 @@ describe('descoberta e bootstrap', () => {
     assert.equal(anon.json?.error?.message, 'não autorizado');
   });
 
+  it('formatos de conector genérico autenticam; conflito e inventado recusam', async () => {
+    // Regressão 21/12/2026: conector personalizado pode entregar o
+    // token puro no Authorization, com Bearer repetido ou em header
+    // de API key. Mesmo token, mesma validação — só o invólucro muda.
+    const central = expectStructured<Bootstrap>(
+      await client.callTool('central_criar', { person: 'julia' }),
+    );
+    const token = central.mcpToken;
+    const variants: Array<Record<string, string>> = [
+      { Authorization: token },
+      { Authorization: `Bearer Bearer ${token}` },
+      { 'x-api-key': token },
+      { 'api-key': `Bearer ${token}` },
+      { Authorization: `Bearer ${token}`, 'x-api-key': token },
+    ];
+    for (const headers of variants) {
+      const res = await client.callTool('central_resumo', {}, { headers });
+      assert.equal(res.status, 200, JSON.stringify(Object.keys(headers)));
+    }
+    const conflict = await client.callTool(
+      'central_resumo',
+      {},
+      { headers: { Authorization: `Bearer ${token}`, 'x-api-key': `mcp_${'Z'.repeat(43)}` } },
+    );
+    assert.equal(conflict.status, 401, 'headers divergentes recusam, nunca escolhem');
+    const invented = await client.callTool(
+      'central_resumo',
+      {},
+      { headers: { 'x-api-key': `mcp_${'Z'.repeat(43)}` } },
+    );
+    assert.equal(invented.status, 401);
+    assert.equal(invented.json?.error?.message, 'não autorizado');
+  });
+
   it('código errado é erro genérico (não distingue inexistente de expirado)', async () => {
     const wrong = await client.callTool('central_entrar', {
       code: 'ZZZZ2345',

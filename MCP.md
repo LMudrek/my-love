@@ -58,6 +58,34 @@ seguro (o token passa pelo contexto do modelo e pode parar em log do
 host): prefira o header sempre que possível. Header e argumentos com
 valores diferentes são recusados.
 
+Conectores genéricos que montam a credencial de outro jeito também
+funcionam, com a mesma validação: token puro no `Authorization`
+(sem `Bearer`), prefixo `Bearer` repetido ou header `x-api-key` /
+`api-key`. Headers presentes com valores diferentes entre si são
+recusados. Token em query string é sempre recusado (URL vaza em log
+de borda e histórico).
+
+### Conectar no Muse (conector personalizado)
+
+O Muse conecta via conector personalizado com armazenamento seguro
+de credenciais. Para funcionar de primeira:
+
+1. O agente registra o conector com `auth_scheme: api_key`,
+   `placement: bearer_header` e
+   `api_hosts: ["central-do-casal-api.leoonardomudrek.workers.dev"]`.
+2. A pessoa cola **só o token puro** (`mcp_…`, sem "Bearer") na página
+   segura — o Muse acrescenta o prefixo.
+3. **O cliente HTTP precisa mandar User-Agent descritivo** (ex.:
+   `central-do-casal-mcp-client/1.0`). O template de cliente MCP em
+   Python usa `urllib` sem User-Agent próprio, e o padrão
+   `Python-urllib/…` é recusado com `403` (erro 1010) pela borda da
+   Cloudflare **antes** de chegar ao servidor — parece erro de token,
+   mas não é: nem token certo passa. É a causa mais provável quando
+   "conectou mas o servidor recusou" nos dois formatos de token.
+4. Prova de que funcionou: chamar `central_resumo` e receber o
+   resumo da central (pessoa, contagens, casamento). `tools/list`
+   sozinho não prova auth — ele responde sem credencial.
+
 ### Cliente Python e o 403 da borda
 
 A zona `workers.dev` tem Browser Integrity Check da Cloudflare, que
