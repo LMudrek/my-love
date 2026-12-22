@@ -1138,7 +1138,9 @@ function syncEtag(version: number): string {
 function requestedSyncVersion(req: Request): number | null {
   const header = req.headers.get('If-None-Match');
   if (!header) return null;
-  const match = /^"?v(\d+)"?$/.exec(header.trim());
+  // Aceita também a forma fraca W/"v<n>": a borda Cloudflare
+  // enfraquece o ETag ao comprimir, e o cliente devolve como recebeu.
+  const match = /^(?:W\/)?"?v(\d+)"?$/.exec(header.trim());
   return match ? Number(match[1]) : null;
 }
 

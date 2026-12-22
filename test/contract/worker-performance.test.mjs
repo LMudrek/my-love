@@ -54,7 +54,7 @@ const skip = probe.ready ? false : `sonda de transição: ${probe.reason}`;
 
 describe('pull condicional (ETag/304) no Worker live', () => {
   it('GET devolve ETag de versão e If-None-Match igual responde 304 sem corpo', { skip }, async () => {
-    assert.match(probe.etag, /^"v\d+"$/);
+    assert.match(probe.etag, /^(?:W\/)?"v\d+"$/); // borda pode enfraquecer (W/)
     const conditional = await call('/api/sync', {
       token: probe.token,
       headers: { 'If-None-Match': probe.etag },
@@ -98,7 +98,7 @@ describe('pull condicional (ETag/304) no Worker live', () => {
     const pushed = await call('/api/sync', { method: 'PUT', token: probe.token, body: changed });
     assert.equal(pushed.status, 200);
     const newEtag = pushed.headers.get('etag');
-    assert.match(newEtag ?? '', /^"v\d+"$/);
+    assert.match(newEtag ?? '', /^(?:W\/)?"v\d+"$/);
     assert.notEqual(newEtag, probe.etag);
 
     // Quem escreveu não repuxa; quem ficou na versão velha recebe tudo.
