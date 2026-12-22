@@ -1191,7 +1191,11 @@ async function handleMcpRoute(
           MCP_LIMIT_WINDOW_MS,
         ),
     },
-    { authorization: req.headers.get('Authorization'), ip },
+    {
+      authorization: req.headers.get('Authorization'),
+      apiKeyHeaders: [req.headers.get('x-api-key'), req.headers.get('api-key')],
+      ip,
+    },
   );
   ctx.mcpMethod = result.mcpMethod;
   ctx.mcpTool = result.mcpTool;

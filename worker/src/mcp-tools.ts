@@ -123,6 +123,14 @@ export interface McpDeps {
 export interface ToolCallContext {
   /** Header Authorization cru (null se ausente). */
   authorization: string | null;
+  /**
+   * Headers alternativos de API key crus (`x-api-key`, `api-key`), na
+   * ordem em que foram lidos; null = ausente. Conectores genéricos
+   * (ex.: conector personalizado do Muse com placement
+   * custom_header) podem entregar a credencial aqui em vez de
+   * Authorization — mesma validação, mesmo escopo, mesmo limite.
+   */
+  apiKeyHeaders?: ReadonlyArray<string | null>;
   ip: string;
 }
 
@@ -303,26 +311,46 @@ async function protocolRejection(
 
 /**
  * Credencial apresentada na chamada (REQ-HARD-16): header
- * `Authorization: Bearer` (preferido), argumento `mcpToken` ou
- * argumento legado `memberToken` (que aceita qualquer uma das duas
- * credenciais durante a janela). Presentes com valores diferentes
- * entre si = divergência: recusar, nunca escolher em silêncio.
- * Credencial presente mas malformada é inválida (401 genérico, sem
- * distinguir) — nunca ausência que libera outra via.
+ * `Authorization: Bearer` (preferido), headers alternativos
+ * `x-api-key`/`api-key`, argumento `mcpToken` ou argumento legado
+ * `memberToken` (que aceita qualquer uma das duas credenciais
+ * durante a janela). Conectores genéricos nem sempre montam o
+ * Authorization do jeito documentado: podem mandar o token puro no
+ * Authorization, repetir o prefixo `Bearer` (usuário colou com
+ * prefixo e o conector acrescentou outro) ou usar header de API
+ * key. Normalizar o invólucro não afrouxa nada — o token extraído
+ * passa pela mesma validação de formato/hash/escopo/limite.
+ * Presentes com valores diferentes entre si = divergência: recusar,
+ * nunca escolher em silêncio. Credencial presente mas malformada é
+ * inválida (401 genérico, sem distinguir) — nunca ausência que
+ * libera outra via. Token em query string continua recusado: URL
+ * vaza em log de borda, histórico e referer.
  */
 type PresentedCredential =
   | { state: 'none' }
   | { state: 'invalid' }
   | { state: 'presented'; token: string };
 
+/** Extrai o token de um header cru, tolerando invólucro de conector. */
+function headerToken(raw: string): string {
+  let value = raw.trim();
+  // Prefixo Bearer repetido (colado + acrescentado pelo conector).
+  while (/^Bearer\s+/i.test(value)) value = value.replace(/^Bearer\s+/i, '').trim();
+  // Sem prefixo: só aceita o formato inconfundível do token MCP ou
+  // um valor único sem espaços (token de membro legado). Qualquer
+  // outra coisa (ex.: "Token abc") é malformada, não ausência.
+  if (value === '' || /\s/.test(value)) return '';
+  return value;
+}
+
 function presentedCredential(
   args: Record<string, unknown>,
   ctx: ToolCallContext,
 ): PresentedCredential {
   const values: string[] = [];
-  if (ctx.authorization !== null) {
-    const match = /^Bearer (.+)$/.exec(ctx.authorization.trim());
-    values.push(match ? match[1].trim() : '');
+  if (ctx.authorization !== null) values.push(headerToken(ctx.authorization));
+  for (const raw of ctx.apiKeyHeaders ?? []) {
+    if (raw !== null) values.push(headerToken(raw));
   }
   for (const key of ['mcpToken', 'memberToken'] as const) {
     const value = args[key];

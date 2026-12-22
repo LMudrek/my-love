@@ -52,7 +52,7 @@ export function mcpCorsHeaders(req: Request): Record<string, string> {
     'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Headers':
       'Authorization, Content-Type, MCP-Protocol-Version, Mcp-Method, Mcp-Name, ' +
-      'Mcp-Session-Id, X-Correlation-Id',
+      'Mcp-Session-Id, X-Correlation-Id, X-Api-Key, Api-Key',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
     'Access-Control-Expose-Headers': 'X-Correlation-Id',
     Vary: 'Origin',
