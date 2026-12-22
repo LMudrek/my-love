@@ -1,6 +1,7 @@
 # Test as Code — estratégia de testes da Central do Casal
 
-Documento único da estratégia (fase Test as Code, 21/12/2026):
+Documento único da estratégia (fase Test as Code, 21/12/2026;
+CI fora de produção desde a fase CI sem consumir produção, mesma data):
 o que cada camada prova, o que ela **não** prova, onde roda, quanto
 demora e como adicionar teste. Números medidos em 21/12/2026
 (VM local e runs do CI); se um número aqui divergir do run, o run
@@ -18,17 +19,21 @@ Nenhum teste lê, escreve ou imprime dado/token do casal.
 | Unit | `test/unit/*.test.mjs` | `npm run test:unit` | 355 testes, ~15 s com compilação |
 | E2E MCP (Worker local) | `test/e2e-mcp/*.test.ts` | `npm run test:e2e:mcp` | 25 testes, ~1,5 s |
 | BDD pt-BR | `test/bdd/` | `npm run test:bdd` | 28 cenários, ~8 s com compilação |
-| Contrato (Worker live) | `test/contract/*.test.mjs` | `npm run test:contract` | 69 testes, rede + quota do IP |
+| Contrato (Worker local) | `test/contract/*.test.mjs` | `npm run test:contract` | 69 testes, ~5 s, zero produção |
 | E2E UI (Playwright) | `test/e2e/*.spec.ts` | `npm run test:e2e` | 31 arquivos, job de ~4,5 min no CI |
 | Auditoria de layout | `test/e2e/audit-layout.spec.ts` | dentro do E2E UI | prints das 10 abas, artefato do CI |
 | Sintético produção | `test/synthetic/` | `npm run test:synthetic` (+ `:mcp`) | job de ~1–2 min pós-deploy |
 | Lint + tipos + build | raiz, `worker/` | `npm run lint`, `tsc`, `npm run build` | lint 0 warnings é portão |
 
-`npm test` = unit + E2E MCP + BDD + contrato, nessa ordem (falha
-rápida no local/determinístico antes de gastar rede no contrato).
-É o que o job `ci` do `feature-pr.yml` roda como gate de PR, junto
-de lint, build e `tsc` (app, testes/E2E, Worker). O job `e2e`
-(Playwright) é separado e também gate.
+`npm test` = unit + E2E MCP + BDD + contrato, nessa ordem — tudo
+local e determinístico, **nenhum comando padrão toca produção**
+(fase CI sem consumir produção). É o que o job `ci` do
+`feature-pr.yml` roda como gate de PR, junto de lint, build e `tsc`
+(app, testes/E2E, Worker). O job `e2e` (Playwright) é separado.
+Um push = um run (gatilho só `push`, concurrency cancela o anterior
+da branch); mudança só de documentação pula a suíte pesada sem
+travar o check exigido. Contrato contra produção é manual e
+explícito: `npm run test:contract:live`.
 
 ### Unit — lógica pura, sem DOM nem rede
 
@@ -76,53 +81,42 @@ prova a regra) e ciclo E2E do agente contra o Worker local
 pelo texto do passo; cenário novo só se contar uma história que os
 outros não contam. Passo sem definição falha alto, nunca pula.
 
-### Contrato — o Worker publicado, com a borda junto
+### Contrato — o Worker real local; live só manual
 
-Fetch contra o Worker **live** (produção por padrão; `WORKER_URL`
-sobrescreve, inclusive para o Worker local), só endpoints públicos,
-centrais descartáveis reusadas por arquivo para caber no orçamento
-de creates/joins do IP. Prova o que está publicado de verdade:
-CORS/Origin, rate limit estourando, tombstone, clamp de carimbo,
-proibições estruturais do token MCP. **Não** prova o código do PR
-antes do deploy — por isso ele é a última camada do `npm test`, e
-falha só nele pede conferir `GET /api/health` antes de culpar o PR.
+Fetch contra o Worker **real local** por padrão
+(`test/support/contract-target.mjs`: handler + migrações reais, D1
+falso em memória, banco novo por arquivo, porta efêmera) — zero
+quota, zero produção, e prova o código do PR antes do deploy
+(antes provava o publicado, depois). Local ganha os testes que
+pulavam contra produção: manipulação direta do banco (token
+expirado, renovação deslizante) e rate limit com contagem exata
+(51º create, 31º join) por construção. Sondas de transição só
+existem no modo live.
 
-Armadilha conhecida: o IP de saída da VM de desenvolvimento
-rotaciona a cada request, então o `zz-rate-limit` (429 por IP)
-**não** reproduz da VM contra produção — ele prova no CI (IP único
-do runner) e, com contagem exata, contra o Worker local:
-`WORKER_URL=http://127.0.0.1:<porta> RATE_LIMIT_EXACT=1 node --test
-test/contract/zz-rate-limit.test.mjs` (harness em
-`test/support/local-worker.ts`). Falha só nesses dois testes rodando
-da VM é ambiente, não regressão.
-
-Sonda de transição reintroduzida na fase performance/quota só para
-o pull condicional (`worker-performance.test.mjs`): sem ETag no
-Worker live, os 3 testes pulam nomeando o motivo; após o deploy,
-ativam sozinhos. Remover a sonda numa fase futura. Histórico: sem
-sondas de transição desde a fase Test as Code: `/mcp`, o
-endurecimento e a ordem estável da F6 estão em produção, então o
-contrato afirma o comportamento atual direto (32 testes MCP, zero
-skip). Mudança futura **incompatível** com o publicado reintroduz a
-sonda na mesma PR (pular contra Worker antigo, ativar após deploy),
-senão o CI reprova contra produção antes do merge e trava o deploy
-— o deadlock que as sondas existiam para evitar. Os skips que
-restam são de ambiente, não de transição: manipulação direta do D1
-só com Worker local (`worker-security`) e a sonda SEC antiga
-(`probe-worker.mjs`) dos arquivos que ainda a usam.
+Modo live é explícito e manual: `npm run test:contract:live`
+(`WORKER_URL` de produção) ou `WORKER_URL=<url>` qualquer. Fora do
+`npm test` e do gate de PR. As provas que só a produção dá — borda
+gerando ETag fraco `W/` e o Worker aceitando as duas formas, CORS e
+`Origin` do `/mcp` no Worker publicado, health com `d1: ok` —
+moram no sintético (`check-api.mjs` + smoke MCP + site), pós-deploy
+e agendado, com custo de ~2 creates por run.
 
 ### E2E UI (Playwright) — o que o usuário vê, só no CI
 
-Chromium real, build de produção servido com os **mesmos headers de
-produção** (CSP incluído, lido do mesmo arquivo que a produção usa —
-suíte sem CSP passa com a página publicada sem estilo, foi o
-incidente de 20/12/2026). Assertiva elemento visível, estilo
-computado onde importa, zero violação de CSP/erro de console.
-Fala com o Worker live (centrais descartáveis), serial
-(`workers: 1`) para não disputar rate limit, `expect` de 15 s pela
-propagação entre contextos. **Só roda no CI** (Chromium não instala
-na VM): é confirmação final antes do merge, não ferramenta de
-depuração — o gate local completo roda antes do envio.
+Chromium real, build de E2E (mesmas otimizações de produção; só o
+`workerUrl` muda para `http://localhost:4200`) servido com os
+**mesmos headers de produção** (CSP incluído, lido do mesmo arquivo
+que a produção usa — suíte sem CSP passa com a página publicada sem
+estilo, foi o incidente de 20/12/2026). O `serve.mjs` embute o
+Worker real local e proxiia `/api/*` + `/mcp` same-origin
+(`connect-src 'self'` do CSP): zero produção, zero quota, banco
+novo por run. Assertiva elemento visível, estilo computado onde
+importa, zero violação de CSP/erro de console. Serial
+(`workers: 1`), `expect` de 15 s pelo cenário de polling entre
+contextos. **Só roda no CI** (Chromium não instala na VM): é
+confirmação final antes do merge, não ferramenta de depuração — o
+gate local completo roda antes do envio. O build de produção exato
+segue provado no job `ci` e pelo sintético pós-deploy.
 
 ### Auditoria de layout — prints como evidência
 
@@ -195,9 +189,10 @@ com sintético verde — status 200 + health não provam página nem MCP.
   história nova em `mcp-e2e.feature` + passo em
   `steps/mcp-e2e.steps.mjs` (cuidado: passo com texto igual ao de
   outro arquivo casa com o primeiro registrado — nomeie distinto).
-- **Só o publicado prova** (borda, header, limite real) → contrato
-  em `test/contract/`, reusando central do arquivo e o cliente
-  compartilhado; nada de `rpc()` novo duplicado.
+- **Comportamento HTTP do Worker** → contrato em `test/contract/`
+  (local por padrão, alvo via `contract-target.mjs`). **Só o
+  publicado prova** (borda, header real) → asserção enxuta no
+  sintético (`check-api.mjs`), nunca suíte nova contra produção.
 - **UI/fluxo do casal** → Playwright em `test/e2e/` com os helpers
   existentes (central descartável, navegação, diálogos); layout
   novo entra também na auditoria de prints.
@@ -209,13 +204,13 @@ com sintético verde — status 200 + health não provam página nem MCP.
 1. **Unit/BDD/E2E MCP**: é o código do PR. Reproduza com o comando
    da camada; E2E MCP e BDD E2E são determinísticos (banco novo,
    sem rede) — falha que não reproduz é bug do teste, trate como tal.
-2. **Contrato**: pode ser o Worker live fora do ar ou rate limit do
-   IP. Confira `GET /api/health` e o log `[probe]`; 429 em create/
-   join é orçamento do IP, não regressão.
+2. **Contrato**: local e determinístico — é o código do PR. Só no
+   modo live (`test:contract:live`) pode ser Worker fora do ar ou
+   rate limit do IP; confira `GET /api/health` e o log `[probe]`.
 3. **E2E UI**: baixe `e2e-failure-artifacts` (trace + screenshot) e
-   `audit-screenshots`; cenário de central/sync também pode ser o
-   Worker live. Não rode local esperando Chromium: reproduza a
-   lógica em unit/BDD e use o CI como confirmação.
+   `audit-screenshots`; Worker é local, então falha de central/sync
+   é código ou harness. Não rode local esperando Chromium:
+   reproduza a lógica em unit/BDD e use o CI como confirmação.
 4. **Sintético vermelho pós-deploy**: screenshot e diagnóstico no
    run; health degradado = D1/Cloudflare, aguardar e re-disparar;
    começou no deploy = PR de revert do merge suspeito e o sintético

@@ -3,12 +3,14 @@
 // própria central descartável no D1 live (volume desprezível).
 // Roda com `npm run test:contract` (e `npm test`).
 // WORKER_URL pode ser sobrescrito por env.
-import { describe, it, test } from 'node:test';
+import { after, describe, it, test  } from 'node:test';
+import { resolveContractTarget } from '../support/contract-target.mjs';
 import assert from 'node:assert/strict';
-import { probeWorkerNew, SKIP_OLD_WORKER } from './probe-worker.mjs';
+import { SKIP_OLD_WORKER } from './probe-worker.mjs';
 
-const WORKER_URL =
-  process.env.WORKER_URL ?? 'https://central-do-casal-api.leoonardomudrek.workers.dev';
+const target = await resolveContractTarget({ probe: true });
+const WORKER_URL = target.url;
+after(() => target.close());
 
 // O Worker novo gera código de 8 caracteres (REQ-SEC-03); o antigo, de 6.
 // O helper createCouple aceita os dois para os testes antigos passarem
@@ -18,7 +20,7 @@ const CODE_RE = /^[A-HJ-NP-Z2-9]{6,8}$/;
 const CODE_RE_8 = /^[A-HJ-NP-Z2-9]{8}$/;
 
 // Probe (1 create descartável): detecta Worker novo x antigo.
-const IS_NEW_WORKER = await probeWorkerNew(WORKER_URL);
+const IS_NEW_WORKER = target.isNewWorker;
 
 async function call(path, { method = 'GET', token, body } = {}) {
   const res = await fetch(`${WORKER_URL}${path}`, {

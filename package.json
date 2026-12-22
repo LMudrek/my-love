@@ -5,6 +5,7 @@
     "ng": "ng",
     "start": "ng serve",
     "build": "ng build",
+    "build:e2e": "ng build --configuration e2e",
     "watch": "ng build --watch --configuration development",
     "test": "npm run test:unit && npm run test:e2e:mcp && npm run test:bdd && npm run test:contract",
     "test:unit": "npm run test:compile && node --test \"test/unit/**/*.test.mjs\"",
@@ -18,7 +19,8 @@
     "test:synthetic:mcp": "node test/synthetic/check-mcp.mjs",
     "lint": "eslint . && stylelint \"src/**/*.css\" && node scripts/lint/check-workflows.mjs && node scripts/lint/check-secrets.mjs && prettier --check eslint.config.mjs stylelint.config.mjs \"scripts/**/*.mjs\"",
     "lint:fix": "eslint . --fix && prettier --write eslint.config.mjs stylelint.config.mjs \"scripts/**/*.mjs\"",
-    "format:check": "prettier --check eslint.config.mjs stylelint.config.mjs \"scripts/**/*.mjs\""
+    "format:check": "prettier --check eslint.config.mjs stylelint.config.mjs \"scripts/**/*.mjs\"",
+    "test:contract:live": "WORKER_URL=https://central-do-casal-api.leoonardomudrek.workers.dev node --test --test-concurrency=1 \"test/contract/**/*.test.mjs\""
   },
   "prettier": {
     "printWidth": 100,

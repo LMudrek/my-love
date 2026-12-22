@@ -2,11 +2,13 @@
 // Bate no Worker publicado e confere o contrato público mínimo: /api/health.
 // Não usa token da Cloudflare nem toca no D1 — só lê o endpoint público.
 // Os testes de contrato de verdade (sync, auth, etc.) entram aqui depois.
-import { describe, it } from 'node:test';
+import { after, describe, it  } from 'node:test';
+import { resolveContractTarget } from '../support/contract-target.mjs';
 import assert from 'node:assert/strict';
 
-const WORKER_URL =
-  process.env.WORKER_URL ?? 'https://central-do-casal-api.leoonardomudrek.workers.dev';
+const target = await resolveContractTarget();
+const WORKER_URL = target.url;
+after(() => target.close());
 
 describe('smoke do harness de contrato', () => {
   it('GET /api/health responde ok + d1 ok', async () => {

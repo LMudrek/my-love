@@ -40,6 +40,12 @@ name: Deploy — Cloudflare
 on:
   push:
     branches: [main]
+    # Só republica o Worker quando o Worker (ou este workflow) muda:
+    # merge de front/doc não gasta deploy nem migração à toa. O front
+    # segue pelo Pages a cada merge; o sintético prova o conjunto.
+    paths:
+      - 'worker/**'
+      - '.github/workflows/deploy.yml'
   workflow_dispatch:
 
 # Um deploy por vez; nunca cancelar um deploy em andamento.

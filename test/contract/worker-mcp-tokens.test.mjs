@@ -9,12 +9,14 @@
 // e sonda de transição removida — o endurecimento está em produção
 // desde os PRs #29–#30. Mudança futura incompatível reintroduz sonda
 // na mesma PR (ver TESTING.md).
-import { before, describe, it } from 'node:test';
+import { after, before, describe, it  } from 'node:test';
+import { resolveContractTarget } from '../support/contract-target.mjs';
 import assert from 'node:assert/strict';
 import { McpClient, expectStructured, expectToolError } from '../support/mcp-client.ts';
 
-const WORKER_URL =
-  process.env.WORKER_URL ?? 'https://central-do-casal-api.leoonardomudrek.workers.dev';
+const target = await resolveContractTarget();
+const WORKER_URL = target.url;
+after(() => target.close());
 
 const client = new McpClient(WORKER_URL);
 const callTool = (name, args, options) => client.callTool(name, args, options);
