@@ -258,6 +258,17 @@ describe('adaptador HTTP condicional (ETag/If-None-Match)', () => {
     assert.equal(result.version, null);
   });
 
+  it('ETag fraco da borda (W/"v<n>") também vira versão', async () => {
+    const calls = [];
+    const adapter = adapterWith(
+      () => response(200, { titles: [], roles: [], deleted: [] }, 'W/"v9"'),
+      calls,
+    );
+    const result = await adapter.pull(null);
+    assert.equal(result.kind, 'state');
+    assert.equal(result.version, 9);
+  });
+
   it('push devolve a versão do ETag da resposta', async () => {
     const calls = [];
     const adapter = adapterWith(
@@ -322,6 +333,13 @@ describe('Worker local: índice, ETag/304, auth sem escrita por request', () => 
     assert.equal(conditional.status, 304);
     assert.equal(conditional.text, '');
     assert.equal(conditional.headers.get('etag'), etag);
+    // Forma fraca W/"v<n>" (borda Cloudflare comprime e enfraquece):
+    // o cliente devolve como recebeu e também tem que dar 304.
+    const weak = await call('/api/sync', {
+      auth: token,
+      headers: { 'If-None-Match': `W/${etag}` },
+    });
+    assert.equal(weak.status, 304);
   });
 
   it('cliente antigo (sem header) e header malformado: pull completo', async () => {

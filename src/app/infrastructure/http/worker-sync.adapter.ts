@@ -3,11 +3,12 @@ import { SyncState } from '../../domain/sync/merge';
 import { parseSyncState } from '../../domain/sync/validation';
 import { WorkerHttpClient } from './worker-http-client';
 
-/** Versão de sync do ETag (`"v<n>"`); null = ausente/malformado
- * (Worker antigo) — o motor volta a fazer pull completo. */
+/** Versão de sync do ETag (`"v<n>"` ou fraco `W/"v<n>"` — a borda
+ * Cloudflare enfraquece o ETag ao comprimir; provado em produção);
+ * null = ausente/malformado (Worker antigo) — pull completo. */
 function versionFromEtag(etag: string | null): number | null {
   if (!etag) return null;
-  const match = /^"?v(\d+)"?$/.exec(etag.trim());
+  const match = /^(?:W\/)?"?v(\d+)"?$/.exec(etag.trim());
   return match ? Number(match[1]) : null;
 }
 

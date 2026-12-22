@@ -15,7 +15,7 @@ Nenhum teste lê, escreve ou imprime dado/token do casal.
 
 | Camada | Onde | Comando | Tamanho / tempo típico |
 | --- | --- | --- | --- |
-| Unit | `test/unit/*.test.mjs` | `npm run test:unit` | 354 testes, ~15 s com compilação |
+| Unit | `test/unit/*.test.mjs` | `npm run test:unit` | 355 testes, ~15 s com compilação |
 | E2E MCP (Worker local) | `test/e2e-mcp/*.test.ts` | `npm run test:e2e:mcp` | 25 testes, ~1,5 s |
 | BDD pt-BR | `test/bdd/` | `npm run test:bdd` | 28 cenários, ~8 s com compilação |
 | Contrato (Worker live) | `test/contract/*.test.mjs` | `npm run test:contract` | 69 testes, rede + quota do IP |
