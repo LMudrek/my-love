@@ -100,7 +100,7 @@ describe('adaptadores HTTP do Worker (T12)', () => {
         return fakeResponse(200, { ok: true });
       },
     });
-    await new WorkerSyncAdapter(http).pull();
+    await new WorkerSyncAdapter(http).pull(null);
     await new WorkerSyncAdapter(http).push({ titles: [], roles: [], deleted: [] });
     await new WorkerCoupleAdapter(http).create('leonardo');
     await new WorkerCoupleAdapter(http).join('ABCD2345', 'julia');
@@ -173,7 +173,7 @@ describe('adaptadores HTTP do Worker (T12)', () => {
       fetchFn: async () => fakeResponse(401, { error: 'não autorizado' }),
     });
     await assert.rejects(
-      () => new WorkerSyncAdapter(http).pull(),
+      () => new WorkerSyncAdapter(http).pull(null),
       (err) => err instanceof HttpError && err.status === 401,
     );
     assert.deepEqual(failures, [
@@ -196,7 +196,7 @@ describe('adaptadores HTTP do Worker (T12)', () => {
         }),
     });
     await assert.rejects(
-      () => new WorkerSyncAdapter(http).pull(),
+      () => new WorkerSyncAdapter(http).pull(null),
       (err) => err.name === 'AbortError',
     );
   });
@@ -209,7 +209,7 @@ describe('adaptadores HTTP do Worker (T12)', () => {
       onSuccess: (token) => successes.push(token),
       fetchFn: async () => fakeResponse(200, { titles: [], roles: [], deleted: [] }),
     });
-    await new WorkerSyncAdapter(http).pull();
+    await new WorkerSyncAdapter(http).pull(null);
     assert.deepEqual(successes, ['token-9']);
   });
 });

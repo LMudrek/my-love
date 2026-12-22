@@ -13,7 +13,7 @@
 
 export async function runApiCheck({ baseUrl, fetchFn }) {
   const problems = [];
-  const call = async (path, { method = 'GET', token, body } = {}) => {
+  const call = async (path, { method = 'GET', token, body, headers: extraHeaders } = {}) => {
     const correlationId = crypto.randomUUID();
     const res = await fetchFn(`${baseUrl}${path}`, {
       method,
@@ -24,6 +24,7 @@ export async function runApiCheck({ baseUrl, fetchFn }) {
         'User-Agent': 'central-do-casal-synthetic/1.0',
         'X-Correlation-Id': correlationId,
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...extraHeaders,
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -32,7 +33,7 @@ export async function runApiCheck({ baseUrl, fetchFn }) {
       problems.push(`${method} ${path}: correlation id não ecoado (veio ${echoed ?? 'nada'})`);
     }
     const json = await res.json().catch(() => ({}));
-    return { status: res.status, json };
+    return { status: res.status, json, etag: res.headers.get('etag') };
   };
 
   try {
@@ -86,6 +87,23 @@ export async function runApiCheck({ baseUrl, fetchFn }) {
     const found = (pulled.json.titles ?? []).some((t) => t.id === titleId);
     if (pulled.status !== 200 || !found) {
       problems.push('pull do segundo membro não trouxe o título do push (propagação quebrada)');
+    }
+
+    // Pull condicional (fase performance/quota): com a versão que já
+    // tem, o segundo membro recebe 304 sem estado — é o que mantém o
+    // polling longe da quota do D1. Sem ETag ou sem 304, problema.
+    if (!pulled.etag) {
+      problems.push('pull sem ETag de versão (pull condicional quebrado)');
+    } else {
+      const conditional = await call('/api/sync', {
+        token: joined.json.memberToken,
+        headers: { 'If-None-Match': pulled.etag },
+      });
+      if (conditional.status !== 304) {
+        problems.push(
+          `pull condicional devolveu HTTP ${conditional.status}, esperado 304 (quota do D1 em risco)`,
+        );
+      }
     }
 
     // Ciclo do token MCP (endurecimento): emitir → usar → revogar →
@@ -163,7 +181,7 @@ if (isMain) {
   const baseUrl = process.env.WORKER_URL ?? 'https://central-do-casal-api.leoonardomudrek.workers.dev';
   const problems = await runApiCheck({ baseUrl, fetchFn: fetch });
   if (problems.length === 0) {
-    console.log('[sintético-api] OK: health + criar + join + push + pull + ciclo token MCP + correlation id.');
+    console.log('[sintético-api] OK: health + criar + join + push + pull + pull condicional 304 + ciclo token MCP + correlation id.');
     process.exit(0);
   }
   console.error(formatApiFailure(problems));

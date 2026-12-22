@@ -68,3 +68,11 @@ Funcionalidade: Central compartilhada entre dois aparelhos
     Quando Leonardo marca um compromisso "Dentista" na agenda
     E o sync completa
     Então Júlia vê o compromisso "Dentista" na agenda dela
+
+  Cenário: Aparelho parado não baixa a central inteira de novo
+    Dado que a central está sincronizada e nada muda
+    Quando Leonardo faz pull de novo
+    Então o servidor responde que nada mudou, sem mandar o estado
+    Quando Júlia adiciona o título "Duna 2" e sincroniza
+    E Leonardo faz pull de novo
+    Então Leonardo vê o título "Duna 2"

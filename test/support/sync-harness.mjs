@@ -55,9 +55,10 @@ export class FakeTimer {
 
 export class FakeServer {
   constructor() {
-    this.couples = new Map(); // code -> { state, members: Map<person, token> }
+    this.couples = new Map(); // code -> { state, version, members }
     this.puts = 0;
     this.gets = 0;
+    this.unchangedGets = 0; // pulls condicionais respondidos 304
     this.failNext = null; // erro a lançar na próxima chamada (ex.: HttpError 500)
     this.offline = false; // quando true, tudo falha com TypeError (rede)
     this.delayPut = null; // { promise, resolve } — PUT em voo até release()
@@ -93,6 +94,7 @@ export class FakeServer {
     this.couples.set(code, {
       id: coupleId,
       state: emptySyncState(),
+      version: 0,
       members: new Map([[person, token]]),
     });
     return { code, token, coupleId };
@@ -116,7 +118,7 @@ export class FakeServer {
     return null;
   }
 
-  async get(token) {
+  async get(token, version = null) {
     this.gets++;
     this.maybeFail();
     const found = this.tokenOwner(token);
@@ -126,7 +128,17 @@ export class FakeServer {
       this.delayGet = null;
       await gate.promise;
     }
-    return structuredClone(found.couple.state);
+    // Pull condicional (performance/quota), espelho do Worker:
+    // versão igual à atual = unchanged, sem mandar o estado.
+    if (version !== null && version === found.couple.version) {
+      this.unchangedGets++;
+      return { kind: 'unchanged', version: found.couple.version };
+    }
+    return {
+      kind: 'state',
+      state: structuredClone(found.couple.state),
+      version: found.couple.version,
+    };
   }
 
   async put(token, state) {
@@ -139,8 +151,11 @@ export class FakeServer {
       this.delayPut = null;
       await gate.promise;
     }
+    const before = JSON.stringify(found.couple.state);
     found.couple.state = mergeSyncStates(state, found.couple.state);
-    return structuredClone(found.couple.state);
+    // Versão sobe só se o push mudou o estado (espelho do Worker).
+    if (JSON.stringify(found.couple.state) !== before) found.couple.version++;
+    return { state: structuredClone(found.couple.state), version: found.couple.version };
   }
 
   maybeFail() {
@@ -243,7 +258,8 @@ export function makeDevice(server, timer, person) {
     transport: {
       // A sessão do aparelho usa `token`; a do attemptJoin (formato do
       // app/Worker) usa `memberToken` — o transporte aceita os dois.
-      get: () => server.get(device.session?.token ?? device.session?.memberToken),
+      get: (version) =>
+        server.get(device.session?.token ?? device.session?.memberToken, version),
       put: (state) => server.put(device.session?.token ?? device.session?.memberToken, state),
     },
     timer,

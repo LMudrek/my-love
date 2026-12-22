@@ -37,6 +37,22 @@ export class WorkerHttpClient {
   }
 
   async callJson<T>(path: string, method: string, body?: unknown): Promise<T> {
+    const res = await this.callJsonResponse<T>(path, method, body);
+    return res.data as T;
+  }
+
+  /**
+   * Como callJson, mas devolve status e ETag junto — é o que o pull
+   * condicional precisa (fase performance/quota): 304 não é erro,
+   * não tem corpo e não dispara telemetria de falha. Headers extras
+   * (ex.: If-None-Match) entram sem substituir Authorization.
+   */
+  async callJsonResponse<T>(
+    path: string,
+    method: string,
+    body?: unknown,
+    extraHeaders?: Record<string, string>,
+  ): Promise<{ status: number; data: T | null; etag: string | null }> {
     const token = this.options.getToken();
     const correlationId = this.newCorrelationId();
     const controller = new AbortController();
@@ -47,18 +63,24 @@ export class WorkerHttpClient {
         headers: {
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...extraHeaders,
         },
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: controller.signal,
       });
+      const etag = res.headers?.get('ETag') ?? null;
+      if (res.status === 304) {
+        if (token) this.options.onSuccess?.(token);
+        return { status: 304, data: null, etag };
+      }
       if (!res.ok) {
         this.options.onFailure?.(method, path, `HTTP ${res.status}`, correlationId);
         throw new HttpError(res.status);
       }
       if (token) this.options.onSuccess?.(token);
       // 204 (revogar token MCP) não tem corpo para parsear.
-      if (res.status === 204) return undefined as T;
-      return (await res.json()) as T;
+      if (res.status === 204) return { status: 204, data: null, etag };
+      return { status: res.status, data: (await res.json()) as T, etag };
     } catch (err) {
       if (!(err instanceof HttpError)) {
         this.options.onFailure?.(

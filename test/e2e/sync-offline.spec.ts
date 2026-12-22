@@ -40,7 +40,7 @@ test('Offline mostra rodapé honesto e volta a sincronizar', async ({ browser })
   await expect(cardIn(listGroup(pageA, 'Ver juntos'), 'Duna 2')).toHaveCount(1);
 });
 
-test('Polling de 15 segundos traz mudanças sem clique', async ({ browser }) => {
+test('Polling adaptativo traz mudanças sem clique', async ({ browser }) => {
   const { pageA, pageB } = await twoContexts(browser);
   await seedState(pageA, {
     titles: [makeTitle({ title: 'Duna 2', kind: 'filme', wantedBy: ['leonardo'] })],
@@ -55,11 +55,12 @@ test('Polling de 15 segundos traz mudanças sem clique', async ({ browser }) => 
   await expect(cardIn(listGroup(pageB, 'Só o Leo quer'), 'Duna 2')).toBeVisible();
 
   // A marca, sem clicar em sincronizar: o push sai com debounce (1 s)
-  // e o poll de B (15 s) puxa. Nenhum clique de sync nos dois lados.
+  // e o polling de B puxa (15 s com atividade recente, backoff até
+  // 60 s parado — fase performance/quota). Nenhum clique de sync.
   await cardIn(listGroup(pageA, 'Só o Leo quer'), 'Duna 2')
     .getByRole('button', { name: 'Júlia quer ver' })
     .click();
   await expect(cardIn(listGroup(pageB, 'Ver juntos'), 'Duna 2')).toBeVisible({
-    timeout: 30_000,
+    timeout: 75_000,
   });
 });

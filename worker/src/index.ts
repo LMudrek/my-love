@@ -342,7 +342,7 @@ async function writeStateDiff(
   coupleId: string,
   before: SyncState,
   after: SyncState,
-): Promise<void> {
+): Promise<boolean> {
   const stmts: D1Prepared[] = [];
   const beforeDeleted = new Map(before.deleted.map((d) => [`${d.kind}|${d.id}`, d.deletedAt]));
   const afterDeleted = new Map(after.deleted.map((d) => [`${d.kind}|${d.id}`, d]));
@@ -413,10 +413,24 @@ async function writeStateDiff(
       }
     }
   }
+  if (stmts.length === 0) return false;
+  // Versão de sync (fase performance/quota): sobe só quando algo de
+  // fato muda, como PRIMEIRO statement do primeiro batch. Falha
+  // parcial depois do bump só causa um pull completo a mais no outro
+  // aparelho; falha do primeiro batch não muda dado nem versão
+  // (batch é atômico). É o que alimenta o ETag do pull condicional —
+  // PUT do front e escrita MCP passam por aqui, então os dois sobem
+  // a versão do mesmo jeito.
+  stmts.unshift(
+    db
+      .prepare('UPDATE couples SET sync_version = sync_version + 1 WHERE id = ?')
+      .bind(coupleId),
+  );
   // Em lotes de 50 (limite de queries por invocação no plano grátis).
   for (let i = 0; i < stmts.length; i += 50) {
     await db.batch(stmts.slice(i, i + 50));
   }
+  return true;
 }
 
 /** Resolve o membro a partir do token. Null = sem acesso.
@@ -430,41 +444,58 @@ async function authMember(
   db: D1Database,
   token: string,
   ip: string,
-): Promise<{ coupleId: string; person: Person } | null> {
+): Promise<{ coupleId: string; person: Person; syncVersion: number } | null> {
   if (!token) return null;
   // Token MCP nunca vale no funil REST (REQ-HARD-14e): o prefixo nem
   // chega à busca em couple_members — proibição estrutural, não um
   // `if` de escopo. Token MCP só autentica no /mcp (authMcpToken).
   if (looksLikeMcpToken(token)) return null;
   const hash = await sha256Hex(token);
+  // JOIN com couples traz a sync_version junto (fase
+  // performance/quota): 2 lookups indexados numa query só — é a
+  // versão "antes" da request, usada pelo pull condicional (304) e
+  // pela regra anti-corrida do ETag do PUT, sem query extra.
   const row = await db
     .prepare(
-      'SELECT couple_id, person, expires_at AS expiresAt, revoked_at AS revokedAt FROM couple_members WHERE token_hash = ?',
+      'SELECT m.couple_id AS coupleId, m.person AS person, ' +
+        'm.expires_at AS expiresAt, m.revoked_at AS revokedAt, ' +
+        'm.last_seen_at AS lastSeenAt, c.sync_version AS syncVersion ' +
+        'FROM couple_members m JOIN couples c ON c.id = m.couple_id ' +
+        'WHERE m.token_hash = ?',
     )
     .bind(hash)
     .first<{
-      couple_id: string;
+      coupleId: string;
       person: Person;
       expiresAt: number | null;
       revokedAt: number | null;
+      lastSeenAt: number | null;
+      syncVersion: number;
     }>();
   if (!row) return null;
   const now = Date.now();
   if (row.revokedAt !== null) return null;
   if (row.expiresAt !== null && now > row.expiresAt) return null;
-  await db
-    .prepare(
-      'UPDATE couple_members SET expires_at = ?, last_seen_at = ?, last_ip = ? WHERE token_hash = ?',
-    )
-    .bind(now + TOKEN_TTL_MS, now, ip, hash)
-    .run();
-  return { coupleId: row.couple_id, person: row.person };
+  // Renovação deslizante + auditoria no máximo 1x/hora por token
+  // (espelha o last_used_at do token MCP): antes era 1 escrita D1
+  // por request — com polling, 1 escrita por pull, para sempre. A
+  // expiração continua de 90 dias deslizantes na prática: renova na
+  // primeira request de cada hora de uso.
+  if (row.lastSeenAt === null || row.lastSeenAt < now - 3600 * 1000) {
+    await db
+      .prepare(
+        'UPDATE couple_members SET expires_at = ?, last_seen_at = ?, last_ip = ? WHERE token_hash = ?',
+      )
+      .bind(now + TOKEN_TTL_MS, now, ip, hash)
+      .run();
+  }
+  return { coupleId: row.coupleId, person: row.person, syncVersion: row.syncVersion };
 }
 
 async function authMemberFromRequest(
   db: D1Database,
   req: Request,
-): Promise<{ coupleId: string; person: Person } | null> {
+): Promise<{ coupleId: string; person: Person; syncVersion: number } | null> {
   const header = req.headers.get('Authorization') ?? '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : '';
   return authMember(db, token, req.headers.get('CF-Connecting-IP') ?? 'unknown');
@@ -801,6 +832,7 @@ async function createCoupleCore(
   ) {
     return { status: 429, kind: 'rate_limited' };
   }
+  await cleanupStaleRateLimitRows(db);
   const coupleId = crypto.randomUUID();
   const now = Date.now();
   let code = generateInviteCode();
@@ -1093,6 +1125,51 @@ async function handleHealth(env: Env, ctx: RequestContext): Promise<Response> {
   }
 }
 
+/** ETag da versão de sync da central: `"v<n>"` (fase
+ * performance/quota). Não é cache HTTP compartilhado — toda resposta
+ * de sync vai com `Cache-Control: no-store`; o ETag é só o carimbo
+ * que o cliente devolve em `If-None-Match` no próximo pull. */
+function syncEtag(version: number): string {
+  return `"v${version}"`;
+}
+
+/** Versão pedida em `If-None-Match`, ou null (ausente/malformado =
+ * cliente antigo → pull completo, nunca erro). */
+function requestedSyncVersion(req: Request): number | null {
+  const header = req.headers.get('If-None-Match');
+  if (!header) return null;
+  const match = /^"?v(\d+)"?$/.exec(header.trim());
+  return match ? Number(match[1]) : null;
+}
+
+/**
+ * Limpeza oportunista de contador de rate limit vencido (fase
+ * performance/quota): `join_attempts` acumula uma linha por chave
+ * (IP/central) para sempre. Contador com janela vencida há mais de
+ * 2 h (a maior janela é 1 h) já é tratado como janela nova pelo
+ * upsert atômico — apagar não muda decisão nenhuma e não toca dado
+ * de casal. Oportunista na criação de central (raro) e limitado a
+ * 100 linhas por vez, usando o índice de window_start (0006).
+ * Falha de limpeza não bloqueia a criação. Centrais descartáveis
+ * NÃO são apagadas automaticamente: não dá para distinguir uma
+ * central real vazia de uma de teste — critério conservador e
+ * decisão manual documentados em OBSERVABILITY.md.
+ */
+async function cleanupStaleRateLimitRows(db: D1Database): Promise<void> {
+  const cutoff = Date.now() - 2 * 60 * 60 * 1000;
+  try {
+    await db
+      .prepare(
+        'DELETE FROM join_attempts WHERE code IN (' +
+          'SELECT code FROM join_attempts WHERE window_start < ? LIMIT 100)',
+      )
+      .bind(cutoff)
+      .run();
+  } catch {
+    // Limpeza é oportunista: falhar aqui não bloqueia a criação.
+  }
+}
+
 /** Hoje no fuso do casal (dias do casamento e prazos do resumo MCP). */
 function todaySaoPaulo(): string {
   return new Intl.DateTimeFormat('en-CA', {
@@ -1255,6 +1332,21 @@ async function route(req: Request, env: Env, ctx: RequestContext): Promise<Respo
     return withCors(await handleTelemetry(env.DB, req, ctx), req);
   }
   if (url.pathname === '/api/sync' && req.method === 'GET') {
+    // Pull condicional (fase performance/quota): cliente que já tem a
+    // versão atual recebe 304 sem readState — custo é só a auth
+    // (2 lookups indexados, que já trouxeram a versão). Sem header
+    // ou com versão velha/malformada: pull completo, como antes.
+    const versionBefore = member.syncVersion;
+    if (requestedSyncVersion(req) === versionBefore) {
+      ctx.counts = { titles: 0, roles: 0, deleted: 0, payloadBytes: 0 };
+      return withCors(
+        new Response(null, {
+          status: 304,
+          headers: { ETag: syncEtag(versionBefore), 'Cache-Control': 'no-store' },
+        }),
+        req,
+      );
+    }
     const state = await measure(ctx, 'd1_read', Date.now, () => readState(env.DB, coupleId));
     ctx.counts = {
       titles: state.titles.length,
@@ -1265,7 +1357,16 @@ async function route(req: Request, env: Env, ctx: RequestContext): Promise<Respo
     // GET também respeita o teto (auto-cura): D1 legado acima de 1000
     // tombstones responde só os mais recentes; a poda definitiva das
     // linhas acontece no próximo PUT, pelo merge + writeStateDiff.
-    return withCors(json({ ...state, deleted: capTombstones(state.deleted) }), req);
+    // O ETag é a versão de ANTES da leitura: se o outro aparelho
+    // escrever durante o readState, o estado pode vir mais novo que
+    // a versão — próximo pull completo uma vez, nunca dado perdido.
+    return withCors(
+      json({ ...state, deleted: capTombstones(state.deleted) }, 200, {
+        ETag: syncEtag(versionBefore),
+        'Cache-Control': 'no-store',
+      }),
+      req,
+    );
   }
   if (url.pathname === '/api/sync' && req.method === 'PUT') {
     // T24 (REQ-SEC-06): 413 se o corpo passa de 256 KB — checa o
@@ -1344,10 +1445,32 @@ async function route(req: Request, env: Env, ctx: RequestContext): Promise<Respo
     const mergeStart = Date.now();
     const merged = mergeStates(clean, remote);
     ctx.stagesMs['merge'] = Math.round((Date.now() - mergeStart) * 10) / 10;
-    await measure(ctx, 'd1_write', Date.now, () =>
+    const wrote = await measure(ctx, 'd1_write', Date.now, () =>
       writeStateDiff(env.DB, coupleId, remote, merged),
     );
-    return withCors(json(merged), req);
+    // ETag do PUT (fase performance/quota): é o que permite ao front
+    // não repuxar o que ele mesmo escreveu. Regra anti-corrida: só
+    // devolve versão nova (antes+1) se este push escreveu E ninguém
+    // mais escreveu no meio (versão relida é exatamente antes+1).
+    // Sem escrita, devolve a versão de antes (o estado devolvido é o
+    // dela). Com escrita concorrente no meio, devolve a versão velha
+    // de propósito: o próximo pull vem completo e traz o que faltou
+    // — nunca 304 escondendo escrita do outro aparelho.
+    let responseVersion = member.syncVersion;
+    if (wrote) {
+      const current = await env.DB.prepare(
+        'SELECT sync_version AS syncVersion FROM couples WHERE id = ?',
+      )
+        .bind(coupleId)
+        .first<{ syncVersion: number }>();
+      if (current && current.syncVersion === member.syncVersion + 1) {
+        responseVersion = current.syncVersion;
+      }
+    }
+    return withCors(
+      json(merged, 200, { ETag: syncEtag(responseVersion), 'Cache-Control': 'no-store' }),
+      req,
+    );
   }
   return withCors(json({ error: 'não encontrado' }, 404), req);
 }

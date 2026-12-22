@@ -1,3 +1,4 @@
+import { PullResult, PushResult } from '../../domain/ports/sync.port';
 import { getHttpStatus } from '../../domain/sync/join-flow';
 import { mergeSyncStates, SyncState } from '../../domain/sync/merge';
 import { shouldPush } from '../../domain/sync/sync-decision';
@@ -30,8 +31,10 @@ import { shouldPush } from '../../domain/sync/sync-decision';
 export type EngineStatus = 'idle' | 'syncing' | 'offline' | 'error';
 
 export interface SyncTransport {
-  get(): Promise<SyncState>;
-  put(state: SyncState): Promise<SyncState>;
+  /** Pull condicional: manda a versão que o cliente já tem (null =
+   * não sabe) e recebe estado novo ou "unchanged" (304). */
+  get(version: number | null): Promise<PullResult>;
+  put(state: SyncState): Promise<PushResult>;
 }
 
 export interface TimerLike {
@@ -63,6 +66,12 @@ export class SyncEngine {
   lastSyncAt: number | null = null;
   /** Último erro de pull/push (null quando o último sync deu certo). */
   lastError: unknown = null;
+  /** O último pull trouxe mudança do servidor? (304 = false.) É o
+   * sinal do polling adaptativo para acelerar/frear o ritmo. */
+  lastPullChanged = false;
+  /** Versão de sync da central que este aparelho já tem (null =
+   * desconhecida: primeiro pull ou Worker antigo sem ETag). */
+  serverVersion: number | null = null;
 
   private syncing = false;
   private pushPending = false;
@@ -130,9 +139,19 @@ export class SyncEngine {
     this.setStatus('syncing');
     let ok = true;
     try {
-      const remote = await this.deps.transport.get();
-      const merged = mergeSyncStates(this.deps.getState(), remote);
-      this.applyMerged(merged);
+      const result = await this.deps.transport.get(this.serverVersion);
+      if (result.kind === 'unchanged') {
+        // 304: nada mudou no servidor desde a versão que já temos —
+        // não aplica estado, não dispara eco, só confirma o sync.
+        // Mudança local pendente continua pendente (push logo abaixo).
+        this.serverVersion = result.version;
+        this.lastPullChanged = false;
+      } else {
+        const merged = mergeSyncStates(this.deps.getState(), result.state);
+        this.applyMerged(merged);
+        this.serverVersion = result.version;
+        this.lastPullChanged = true;
+      }
       this.lastError = null;
       this.setSyncAt(this.nowFn());
       this.setStatus('idle');
@@ -158,7 +177,14 @@ export class SyncEngine {
     this.syncing = true;
     this.setStatus('syncing');
     try {
-      const merged = await this.deps.transport.put(state);
+      const pushed = await this.deps.transport.put(state);
+      const merged = pushed.state;
+      // Versão pós-push: o próximo pull manda esta versão e recebe
+      // 304 — o aparelho não repuxa o que ele mesmo escreveu (fase
+      // performance/quota). Se o Worker devolveu versão velha por
+      // escrita concorrente no meio, o próximo pull vem completo e
+      // traz o que faltou (regra anti-corrida do servidor).
+      this.serverVersion = pushed.version;
       // H4 — o estado local pode ter mudado DURANTE o voo: compara o
       // estado atual com o exportado ANTES de mesclar (o merge em si
       // normaliza o estado — updatedAt etc. — e não conta como mudança).
@@ -200,6 +226,9 @@ export class SyncEngine {
   reset(): void {
     this.lastPushedJson = '';
     this.appliedJson = null;
+    // Versão é da central antiga: na nova, o primeiro pull é completo.
+    this.serverVersion = null;
+    this.lastPullChanged = false;
     this.pushPending = false;
     if (this.pushTimer !== null) {
       this.timer.clearTimeout(this.pushTimer);

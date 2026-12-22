@@ -110,7 +110,7 @@ export interface McpDeps {
   authMcpToken(token: string): Promise<McpTokenAuth | null>;
   readState(coupleId: string): Promise<SyncState>;
   mergeStates(local: SyncState, remote: SyncState): SyncState;
-  writeStateDiff(coupleId: string, before: SyncState, after: SyncState): Promise<void>;
+  writeStateDiff(coupleId: string, before: SyncState, after: SyncState): Promise<boolean>;
   sanitize(collection: CollectionKey, item: unknown): SyncItem | null;
   /** Conta a tentativa; false = estourou o limite. */
   checkRateLimit(key: string, maxAttempts: number, windowMs: number): Promise<boolean>;
