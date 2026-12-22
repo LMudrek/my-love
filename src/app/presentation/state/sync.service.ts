@@ -6,6 +6,7 @@ import {
   leaveCouple as leaveCoupleUseCase,
   regenerateCode as regenerateCodeUseCase,
 } from '@application/couple/couple-use-cases';
+import { PollScheduler } from '@application/sync/poll-scheduler';
 import { SyncEngine } from '@application/sync/sync-engine';
 import { PersonId } from '@domain/catalog/person';
 import {
@@ -19,7 +20,6 @@ import { environment } from '../../../environments/environment';
 import { COUPLE_PORT, SESSION_STORE, SYNC_PORT } from './ports.tokens';
 import { StoreService } from './store.service';
 
-const POLL_MS = 15_000;
 
 export type { SyncMode, SyncStatus };
 
@@ -30,8 +30,10 @@ type CoupleSession = JoinSession;
  * Sem `workerUrl` configurado, o serviço fica inerte e o app é o MVP 1
  * puro (só localStorage). Com URL + sessão da central, o cache local
  * continua sendo a fonte de verdade imediata e a nuvem é o espelho
- * compartilhado: push com debounce após cada mudança + pull a cada 15 s
- * com a aba visível. Offline, as mudanças ficam no cache e o push é
+ * compartilhado: push com debounce após cada mudança + pull
+ * condicional com polling adaptativo (15 s visível/recente, backoff
+ * até 60 s sem mudança, pausa em background — fase
+ * performance/quota). Offline, as mudanças ficam no cache e o push é
  * tentado de novo quando a rede volta (flag pendingSync).
  *
  * A máquina de estados do sync (quando dar push, dedup, eco do effect)
@@ -58,14 +60,21 @@ export class SyncService {
    * o usuário precisa entrar de novo com o código. */
   readonly sessionExpired = signal(false);
 
-  private pollTimer: ReturnType<typeof setInterval> | null = null;
+  /** Polling adaptativo (puro, testado em unit): este serviço só
+   * liga visibilidade/foco/online/atividade local a ele. */
+  private readonly poller = new PollScheduler({
+    pull: async () => {
+      await this.engine.pull();
+      return this.engine.lastPullChanged;
+    },
+  });
 
   /** O motor puro decide push/pull; aqui só ligamos store, portas e sinais. */
   private readonly engine = new SyncEngine({
     getState: () => this.store.exportState(),
     applyState: (state) => this.store.replaceAll(state),
     transport: {
-      get: () => this.syncPort.pull(),
+      get: (version) => this.syncPort.pull(version),
       put: (state) => this.syncPort.push(state),
     },
     onSessionInvalid: () => this.handleSessionInvalid(),
@@ -86,6 +95,10 @@ export class SyncService {
         return;
       }
       this.engine.notifyLocalChange();
+      // Mudança de estado (local ou vinda do sync) = atividade
+      // recente: polling no ritmo rápido. Pull 304 não muda estado,
+      // não dispara o effect e o backoff segue (performance/quota).
+      this.poller.notifyActivity();
     });
     if (!this.enabled) return;
     if (this.session()) {
@@ -94,11 +107,20 @@ export class SyncService {
       void this.pullThenPush();
     }
     window.addEventListener('online', () => {
-      if (this.mode() === 'cloud') void this.pullThenPush();
+      if (this.mode() !== 'cloud') return;
+      // Rede voltou: push do que ficou pendente + pull na hora, e o
+      // polling volta ao ritmo rápido.
+      void this.pullThenPush();
+      this.poller.triggerNow();
     });
     window.addEventListener('offline', () => this.status.set('offline'));
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && this.mode() === 'cloud') void this.pull();
+      if (this.mode() !== 'cloud') return;
+      // Oculta pausa o polling; voltar puxa na hora (scheduler).
+      this.poller.setVisible(!document.hidden);
+    });
+    window.addEventListener('focus', () => {
+      if (this.mode() === 'cloud' && !document.hidden) this.poller.triggerNow();
     });
   }
 
@@ -106,6 +128,9 @@ export class SyncService {
   notifyLocalChange(): void {
     if (this.mode() !== 'cloud') return;
     this.engine.notifyLocalChange();
+    // Edição local: o outro aparelho pode responder em seguida —
+    // polling volta ao ritmo rápido.
+    this.poller.notifyActivity();
   }
 
   /** Ganchos de apresentação para os casos de uso da central (T15). */
@@ -199,15 +224,14 @@ export class SyncService {
   }
 
   private startPolling(): void {
-    this.stopPolling();
-    this.pollTimer = setInterval(() => {
-      if (!document.hidden) void this.pull();
-    }, POLL_MS);
+    // Registra a visibilidade antes de iniciar: aba restaurada em
+    // background não puxa até voltar a ser visível.
+    this.poller.setVisible(!document.hidden);
+    this.poller.start();
   }
 
   private stopPolling(): void {
-    if (this.pollTimer) clearInterval(this.pollTimer);
-    this.pollTimer = null;
+    this.poller.stop();
   }
 
 }

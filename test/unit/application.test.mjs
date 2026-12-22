@@ -138,9 +138,9 @@ function fakeCouple({ failJoin = false, failSync = false } = {}) {
     transport: {
       get: async () => {
         if (failSync) throw new Error('rede caiu');
-        return emptySyncState();
+        return { kind: 'state', state: emptySyncState(), version: 0 };
       },
-      put: async (s) => s,
+      put: async (s) => ({ state: s, version: 1 }),
     },
   });
   const deps = {

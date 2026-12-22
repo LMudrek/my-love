@@ -494,3 +494,48 @@ describe('isolamento entre duas centrais', () => {
     assert.equal(listA.items[0]?.['title'], 'Só da A', 'item da A intacto');
   });
 });
+
+describe('versão de sync e pull condicional (performance/quota)', () => {
+  it('escrita MCP sobe a versão: pull com ETag velho vem completo, com novo é 304', async () => {
+    const boot = expectStructured<Bootstrap>(
+      await client.callTool('central_criar', { person: 'leonardo' }),
+    );
+    assert.ok(boot.memberToken);
+    const pull = await client.rest('/api/sync', { token: boot.memberToken });
+    assert.equal(pull.status, 200);
+    const etagBefore = pull.headers.get('etag');
+    assert.match(etagBefore ?? '', /^"v\d+"$/);
+
+    const unchanged = await client.rest('/api/sync', {
+      token: boot.memberToken,
+      headers: { 'If-None-Match': etagBefore as string },
+    });
+    assert.equal(unchanged.status, 304);
+
+    expectStructured(
+      await client.callTool(
+        'item_adicionar',
+        { collection: 'titles', campos: { title: 'Via agente' } },
+        { token: boot.mcpToken },
+      ),
+    );
+
+    // O aparelho com a versão velha recebe o estado completo (a
+    // escrita do agente não fica escondida atrás de um 304).
+    const stale = await client.rest('/api/sync', {
+      token: boot.memberToken,
+      headers: { 'If-None-Match': etagBefore as string },
+    });
+    assert.equal(stale.status, 200);
+    const titles = stale.json['titles'] as Array<{ title: string }>;
+    assert.ok(titles.some((t) => t.title === 'Via agente'));
+    const etagAfter = stale.headers.get('etag');
+    assert.notEqual(etagAfter, etagBefore);
+
+    const fresh = await client.rest('/api/sync', {
+      token: boot.memberToken,
+      headers: { 'If-None-Match': etagAfter as string },
+    });
+    assert.equal(fresh.status, 304);
+  });
+});

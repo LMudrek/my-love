@@ -15,10 +15,10 @@ Nenhum teste lê, escreve ou imprime dado/token do casal.
 
 | Camada | Onde | Comando | Tamanho / tempo típico |
 | --- | --- | --- | --- |
-| Unit | `test/unit/*.test.mjs` | `npm run test:unit` | 332 testes, ~15 s com compilação |
-| E2E MCP (Worker local) | `test/e2e-mcp/*.test.ts` | `npm run test:e2e:mcp` | 23 testes, ~1,5 s |
-| BDD pt-BR | `test/bdd/` | `npm run test:bdd` | 27 cenários, ~8 s com compilação |
-| Contrato (Worker live) | `test/contract/*.test.mjs` | `npm run test:contract` | 66 testes, rede + quota do IP |
+| Unit | `test/unit/*.test.mjs` | `npm run test:unit` | 354 testes, ~15 s com compilação |
+| E2E MCP (Worker local) | `test/e2e-mcp/*.test.ts` | `npm run test:e2e:mcp` | 25 testes, ~1,5 s |
+| BDD pt-BR | `test/bdd/` | `npm run test:bdd` | 28 cenários, ~8 s com compilação |
+| Contrato (Worker live) | `test/contract/*.test.mjs` | `npm run test:contract` | 69 testes, rede + quota do IP |
 | E2E UI (Playwright) | `test/e2e/*.spec.ts` | `npm run test:e2e` | 31 arquivos, job de ~4,5 min no CI |
 | Auditoria de layout | `test/e2e/audit-layout.spec.ts` | dentro do E2E UI | prints das 10 abas, artefato do CI |
 | Sintético produção | `test/synthetic/` | `npm run test:synthetic` (+ `:mcp`) | job de ~1–2 min pós-deploy |
@@ -96,7 +96,11 @@ test/contract/zz-rate-limit.test.mjs` (harness em
 `test/support/local-worker.ts`). Falha só nesses dois testes rodando
 da VM é ambiente, não regressão.
 
-Sem sondas de transição desde a fase Test as Code: `/mcp`, o
+Sonda de transição reintroduzida na fase performance/quota só para
+o pull condicional (`worker-performance.test.mjs`): sem ETag no
+Worker live, os 3 testes pulam nomeando o motivo; após o deploy,
+ativam sozinhos. Remover a sonda numa fase futura. Histórico: sem
+sondas de transição desde a fase Test as Code: `/mcp`, o
 endurecimento e a ordem estável da F6 estão em produção, então o
 contrato afirma o comportamento atual direto (32 testes MCP, zero
 skip). Mudança futura **incompatível** com o publicado reintroduz a

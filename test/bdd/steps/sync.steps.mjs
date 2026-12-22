@@ -30,6 +30,7 @@ function world(ctx) {
       syncFailure: null,
       noTokenStatus: null,
       putsBefore: 0,
+      unchangedBefore: 0,
     };
   }
   return ctx.world;
@@ -464,6 +465,43 @@ export const steps = [
       assert.ok(
         w.julia.store.agenda.some((item) => item.title === title),
         `Júlia deveria ver "${title}" na agenda`,
+      );
+    },
+  },
+  {
+    match: /^Leonardo faz pull de novo$/,
+    fn: async (ctx) => {
+      const w = world(ctx);
+      w.unchangedBefore = w.server.unchangedGets;
+      await w.leo.engine.pull();
+      await settle(w.leo);
+    },
+  },
+  {
+    match: /^o servidor responde que nada mudou, sem mandar o estado$/,
+    fn: (ctx) => {
+      const w = world(ctx);
+      assert.equal(w.server.unchangedGets, w.unchangedBefore + 1);
+      assert.equal(w.leo.engine.lastPullChanged, false);
+    },
+  },
+  {
+    match: /^Júlia adiciona o título "([^"]+)" e sincroniza$/,
+    fn: async (ctx, title) => {
+      const w = world(ctx);
+      w.julia.addTitle(title);
+      await advanceAndFlush(w.timer, 1000);
+      await settle(w.julia);
+    },
+  },
+  {
+    match: /^Leonardo vê o título "([^"]+)"$/,
+    fn: (ctx, title) => {
+      const w = world(ctx);
+      assert.equal(w.leo.engine.lastPullChanged, true);
+      assert.ok(
+        w.leo.store.titles.some((item) => item.title === title),
+        `Leonardo deveria ver "${title}"`,
       );
     },
   },

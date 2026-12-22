@@ -60,6 +60,7 @@ export type Outcome =
   | 'join_refused'
   | 'regenerated'
   | 'pull'
+  | 'pull_unchanged'
   | 'push'
   | 'telemetry'
   | 'preflight'
@@ -145,7 +146,13 @@ export function classifyOutcome(
   if (route === 'couple_create') return status === 201 ? 'created' : 'error';
   if (route === 'couple_join') return status === 200 ? 'joined' : 'join_refused';
   if (route === 'couple_regenerate') return status === 200 ? 'regenerated' : 'error';
-  if (route === 'sync') return method === 'PUT' ? 'push' : 'pull';
+  // Pull condicional sem mudança (304, fase performance/quota):
+  // outcome próprio para acompanhar a taxa de 304 × pull completo
+  // no Analytics Engine, sem mudar o schema posicional.
+  if (route === 'sync') {
+    if (method === 'PUT') return 'push';
+    return status === 304 ? 'pull_unchanged' : 'pull';
+  }
   if (route === 'telemetry') return 'telemetry';
   if (route === 'mcp_tokens') {
     if (status === 404) return 'not_found';

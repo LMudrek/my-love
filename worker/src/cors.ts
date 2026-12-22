@@ -22,11 +22,18 @@ export function corsHeaders(req: Request): Record<string, string> {
   if (!origin || !ALLOWED_ORIGINS.includes(origin)) return {};
   return {
     'Access-Control-Allow-Origin': origin,
-    'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Correlation-Id',
+    'Access-Control-Allow-Headers':
+      'Authorization, Content-Type, X-Correlation-Id, If-None-Match',
     'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
     // O front lê o correlation id devolvido para ligar erro local ao
     // log do Worker (REQ-OBS-02).
-    'Access-Control-Expose-Headers': 'X-Correlation-Id',
+    // ETag é a versão de sync do pull condicional (fase
+    // performance/quota): o front precisa lê-lo da resposta.
+    'Access-Control-Expose-Headers': 'X-Correlation-Id, ETag',
+    // Preflight cacheado por 1 dia: sem isto o navegador repete o
+    // OPTIONS a cada poucos segundos de polling (quota de requests
+    // do Worker também é free tier).
+    'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
   };
 }

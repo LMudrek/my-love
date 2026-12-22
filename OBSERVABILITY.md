@@ -32,6 +32,63 @@ após a janela de deprecação. A gestão de token MCP entra como
 Volume estimado: ~2 mil requests/dia ≈ 2% das quotas free. Amostragem
 de logs/traces em 100% de propósito (volume pequeno, sinal completo).
 
+## Orçamento de quota do D1 (fase performance/quota)
+
+Incidente de 21/12/2026: leituras do D1 bateram 100% do free tier
+(5M `rows_read`/dia). Causa: `deleted` sem índice por `couple_id`
+(full scan dos tombstones de todas as centrais, inclusive as
+descartáveis acumuladas de CI/sintético, a cada pull) + pull
+completo a cada 15 s por aparelho visível, sem condicional. A fase
+performance/quota corrigiu com índice aditivo, pull condicional por
+versão/ETag (304 com 2 linhas varridas), polling adaptativo
+(15→30→60 s sem mudança, pausa em background) e auth sem escrita
+por request. Medição antes/depois por operação e premissas do dia
+típico: `.specs/features/performance-quota/MEDICAO.md` (régua
+reproduzível: `node scripts/perf/measure-d1-rows.mjs`).
+
+- **Meta: <10% do limite em dia normal** — ou seja, <500 mil
+  `rows_read`/dia e <10 mil `rows_written`/dia. Estimativa da fase:
+  dia típico ≈ 69 mil leituras (1,4%), dia pesado ≈ 324 mil (6,5%).
+- **Como acompanhar**: dashboard Cloudflare → D1 → `central-do-casal`
+  → Metrics (rows read/written por dia; é o contador oficial, a
+  medição local é só a régua de comparação). No Analytics Engine, a
+  taxa de pull condicional aparece como outcome `pull_unchanged`
+  (304) × `pull` (completo) na rota `sync` — em dia normal,
+  `pull_unchanged` deve dominar de longe; se `pull` voltar a ser a
+  maioria, algo quebrou o condicional (front velho, ETag perdido).
+- **Alerta**: job vermelho continua sendo o alerta operacional; quota
+  não tem paging próprio. Sintoma de quota estourada no app: sync
+  falhando com erro do Worker — conferir o dashboard do D1 antes de
+  culpar o código (runbook abaixo).
+
+```sql
+-- Pull condicional × completo (7 dias) — pull_unchanged deve dominar
+SELECT blob4 AS outcome, SUM(_sample_interval) AS total
+FROM central_do_casal
+WHERE blob1 = 'sync' AND blob4 IN ('pull', 'pull_unchanged', 'push')
+  AND timestamp > NOW() - INTERVAL '7' DAY
+GROUP BY outcome;
+```
+
+### Limpeza de centrais descartáveis (critério conservador)
+
+CI, contrato, E2E e sintético criam centrais descartáveis que nunca
+são apagadas. **Não há limpeza automática de centrais** — de
+propósito: não dá para distinguir com certeza uma central real
+vazia/abandonada de uma de teste, e apagar dado de casal no pior
+caso é inaceitável. Com o índice + 304, o acúmulo não custa leitura;
+o custo restante é armazenamento.
+
+Critério conservador para uma eventual limpeza **manual** futura
+(decisão do dono, com conferência antes): central sem nenhum item
+em nenhuma coleção e sem tombstone, código de convite expirado e
+todos os tokens de membro expirados há mais de 90 dias. Fora desse
+critério, nada se apaga. A única limpeza automática da fase é de
+contador de rate limit vencido (`join_attempts`, janela vencida há
+mais de 2 h, até 100 linhas por criação de central) — contador
+vencido já é tratado como janela nova, então apagar não muda
+decisão nenhuma e não toca dado de casal.
+
 ## Schema da métrica (Analytics Engine, posicional — nunca reordenar)
 
 - `blob1` route (`health`, `couple_create`, `couple_join`,
@@ -117,7 +174,13 @@ escala de casal, detecção em até 6 h é o combinado.
    Logs filtrando `outcome=error` e o `correlationId` do run.
 3. **Relatório SLI vermelho**: error budget estourado — ver acima;
    investigar pelos logs/métricas da janela antes de feature nova.
-4. **Usuário relata erro**: pedir o horário aproximado; buscar no
+4. **Quota do D1 perto do limite** (dashboard D1 → Metrics): conferir
+   a taxa `pull_unchanged` × `pull` (query acima). Pull completo
+   dominando = condicional quebrado ou cliente antigo em loop;
+   `pull_unchanged` dominando e mesmo assim estourando = volume novo
+   de verdade (MCP/CI) — medir com `scripts/perf/measure-d1-rows.mjs`
+   antes de otimizar no escuro.
+5. **Usuário relata erro**: pedir o horário aproximado; buscar no
    Workers Logs por `event=client_event` e `outcome` na janela;
    correlation id liga o erro do aparelho ao log do Worker.
 

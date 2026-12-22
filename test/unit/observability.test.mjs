@@ -134,7 +134,10 @@ describe('sintético de API (alerta em falha simulada)', () => {
   function fakeResponse(status, json, correlationId) {
     return {
       status,
-      headers: { get: (name) => (name === 'x-correlation-id' ? correlationId : null) },
+      headers: {
+        get: (name) =>
+          name === 'x-correlation-id' ? correlationId : name === 'etag' ? '"v1"' : null,
+      },
       json: async () => json,
     };
   }
@@ -175,6 +178,10 @@ describe('sintético de API (alerta em falha simulada)', () => {
       if (opts.method === 'PUT') pushedId = JSON.parse(opts.body).titles[0].id;
       const res = await fetchFn(url, opts);
       if (url.endsWith('/api/sync') && opts.method === 'GET') {
+        // Pull condicional: com If-None-Match, 304 sem estado.
+        if (opts.headers['If-None-Match']) {
+          return fakeResponse(304, {}, opts.headers['X-Correlation-Id']);
+        }
         return fakeResponse(200, { titles: [{ id: pushedId }] }, opts.headers['X-Correlation-Id']);
       }
       return res;
