@@ -25,7 +25,8 @@ import {
  * nunca é tocada.
  */
 
-const WORKER = 'https://central-do-casal-api.leoonardomudrek.workers.dev';
+// Worker local via proxy do serve.mjs (zero produção no E2E).
+const WORKER = 'http://localhost:4200';
 const LONG =
   'Observação bem longa para estressar o card: confirmar horário de chegada, ' +
   'lista de equipamentos, quem leva o quê, condições de cancelamento, reajuste ' +

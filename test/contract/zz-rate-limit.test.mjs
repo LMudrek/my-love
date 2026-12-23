@@ -27,16 +27,22 @@
 // acumula contra produção (ver TESTING.md): aqui ele prova no CI e, com
 // contagem exata, contra o Worker local de test/support/local-worker.ts.
 // WORKER_URL pode ser sobrescrito por env.
-import { describe, test } from 'node:test';
+import { after, describe, test  } from 'node:test';
+import { resolveContractTarget } from '../support/contract-target.mjs';
 import assert from 'node:assert/strict';
-import { probeWorkerNew, SKIP_OLD_WORKER } from './probe-worker.mjs';
+import { SKIP_OLD_WORKER } from './probe-worker.mjs';
 
-const WORKER_URL =
-  process.env.WORKER_URL ?? 'https://central-do-casal-api.leoonardomudrek.workers.dev';
-const EXACT = process.env.RATE_LIMIT_EXACT === '1';
+const target = await resolveContractTarget({ probe: true });
+const WORKER_URL = target.url;
+after(() => target.close());
+// Local (padrão): banco novo por arquivo e sem probe consumindo
+// orçamento — contagem exata por construção (51º create, 31º join).
+// Live: só afirma que o 429 aparece dentro do teto, salvo
+// RATE_LIMIT_EXACT=1 com orçamento conhecido.
+const EXACT = !target.live || process.env.RATE_LIMIT_EXACT === '1';
 
 // Probe (1 create descartável): detecta Worker novo x antigo.
-const IS_NEW_WORKER = await probeWorkerNew(WORKER_URL);
+const IS_NEW_WORKER = target.isNewWorker;
 
 const INVITE_CHARSET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
@@ -80,9 +86,11 @@ describe('rate limit do Worker (T23)', () => {
     }
     assert.notEqual(first429At, null, 'o loop de 60 creates não devolveu nenhum 429');
     if (EXACT) {
-      // O probe do topo já consumiu o 1º create do orçamento de 50/hora,
-      // então o 429 (51º create no total) chega no 50º create do loop.
-      assert.equal(first429At, 50, `o 429 deveria vir no 50º create do loop (51º no total), veio no ${first429At}º`);
+      // Local: nenhum create prévio neste arquivo/banco, então o 429
+      // é o 51º create do loop. Live com probe: o probe consumiu 1,
+      // então o 429 chega no 50º do loop (51º no total).
+      const expected = target.live ? 50 : 51;
+      assert.equal(first429At, expected, `o 429 deveria vir no ${expected}º create do loop, veio no ${first429At}º`);
     }
   });
 

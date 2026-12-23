@@ -13,18 +13,18 @@
 //   próximo run do CI após o deploy — sem eles o `test.yml` ficaria
 //   vermelho e o deploy nunca aconteceria (deadlock).
 // WORKER_URL pode ser sobrescrito por env.
-import { describe, test } from 'node:test';
+import { after, describe, test  } from 'node:test';
+import { resolveContractTarget } from '../support/contract-target.mjs';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
-import { probeWorkerNew, SKIP_OLD_WORKER } from './probe-worker.mjs';
+import { SKIP_OLD_WORKER } from './probe-worker.mjs';
 
-const WORKER_URL =
-  process.env.WORKER_URL ?? 'https://central-do-casal-api.leoonardomudrek.workers.dev';
-const IS_LOCAL = (process.env.WORKER_URL ?? '').includes('localhost');
-const WORKER_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../worker');
+const target = await resolveContractTarget({ probe: true });
+const WORKER_URL = target.url;
+after(() => target.close());
+// Manipulação direta do banco só no alvo local (target.db);
+// no modo live não há acesso ao D1 e esses testes pulam.
+const IS_LOCAL = !target.live;
 
 // O Worker novo gera código de 8 caracteres; o antigo, de 6. O helper
 // createCouple aceita os dois — o tamanho 8 é coberto pelo teste
@@ -32,7 +32,7 @@ const WORKER_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '.
 const CODE_RE = /^[A-HJ-NP-Z2-9]{6,8}$/;
 
 // Probe (1 create descartável): detecta Worker novo x antigo.
-const IS_NEW_WORKER = await probeWorkerNew(WORKER_URL);
+const IS_NEW_WORKER = target.isNewWorker;
 const ALLOWED_ORIGIN = 'https://my-love-4kk.pages.dev';
 const EVIL_ORIGIN = 'https://site-malicioso.example';
 
@@ -71,15 +71,11 @@ function title(id, partial = {}) {
   };
 }
 
-/** Roda SQL no D1 LOCAL (só faz sentido com WORKER_URL localhost). */
+/** Roda SQL direto no banco do alvo local (só com IS_LOCAL). */
 function d1(sql) {
-  const out = execFileSync(
-    'npx',
-    ['wrangler', 'd1', 'execute', 'central-do-casal', '--local', '--json', '--command', sql],
-    { cwd: WORKER_DIR, stdio: 'pipe', encoding: 'utf8' },
-  );
-  const parsed = JSON.parse(out);
-  return parsed[0]?.results ?? [];
+  if (/^\s*select/i.test(sql)) return target.db.prepare(sql).all();
+  target.db.prepare(sql).run();
+  return [];
 }
 
 const sha256Hex = (text) => createHash('sha256').update(text).digest('hex');
@@ -95,7 +91,7 @@ describe('segurança do Worker (T24)', () => {
   });
 
   test(
-    'renovação deslizante: expires_at avança a cada uso autenticado',
+    'renovação deslizante: expires_at avança no uso autenticado após 1h',
     { skip: !IS_LOCAL },
     async () => {
       const { token } = await createCouple();
@@ -104,7 +100,11 @@ describe('segurança do Worker (T24)', () => {
       const before = d1(
         `SELECT expires_at AS expiresAt FROM couple_members WHERE token_hash = '${hash}';`,
       )[0].expiresAt;
-      await new Promise((r) => setTimeout(r, 1100));
+      // Fase performance: a renovação deslizante escreve no máximo
+      // 1x/hora por token (auth não escreve por request). Forja o
+      // last_seen_at velho para provar que, passado esse intervalo,
+      // o uso autenticado renova o expires_at.
+      d1(`UPDATE couple_members SET last_seen_at = 1 WHERE token_hash = '${hash}';`);
       await call('/api/sync', { token });
       const after = d1(
         `SELECT expires_at AS expiresAt, last_seen_at AS lastSeenAt, last_ip AS lastIp FROM couple_members WHERE token_hash = '${hash}';`,

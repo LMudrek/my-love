@@ -12,6 +12,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { startLocalWorker } from '../support/local-worker.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'dist', 'central-do-casal', 'browser');
 const HOST = 'localhost';
@@ -66,8 +67,43 @@ if (!fs.existsSync(path.join(ROOT, 'index.html'))) {
   process.exit(1);
 }
 
+// Worker REAL local (fase CI sem consumir produção): handler +
+// migrações reais, D1 falso em memória, banco novo a cada run do
+// E2E. O front de teste (build:e2e) aponta workerUrl para esta
+// origem e /api/* + /mcp são proxiados para o Worker local —
+// same-origin, CSP de produção intacto (connect-src 'self'),
+// zero request a produção e zero quota Cloudflare.
+const localWorker = await startLocalWorker();
+console.log(`E2E: Worker local em ${localWorker.url} (proxy /api/* e /mcp)`);
+
+async function proxyToLocalWorker(req, res) {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const body = Buffer.concat(chunks);
+  const headers = { ...req.headers };
+  delete headers.host;
+  delete headers['content-length'];
+  const upstream = await fetch(`${localWorker.url}${req.url}`, {
+    method: req.method,
+    headers,
+    body: body.length > 0 && req.method !== 'GET' && req.method !== 'HEAD' ? body : undefined,
+    redirect: 'manual',
+  });
+  const responseBody = Buffer.from(await upstream.arrayBuffer());
+  res.writeHead(upstream.status, Object.fromEntries(upstream.headers.entries()));
+  res.end(responseBody);
+}
+
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? '/', `http://${HOST}:${PORT}`);
+  if (url.pathname.startsWith('/api/') || url.pathname === '/mcp') {
+    proxyToLocalWorker(req, res).catch((err) => {
+      console.error(`E2E: proxy para Worker local falhou: ${err}`);
+      res.writeHead(502, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'worker local indisponível' }));
+    });
+    return;
+  }
   let pathname = decodeURIComponent(url.pathname);
   if (pathname === '/') pathname = '/index.html';
   // Sem rotas no app: qualquer caminho sem extensão cai no index.html.

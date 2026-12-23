@@ -7,11 +7,13 @@
 // live antigo e não pode travar o deploy que o atualiza (deadlock
 // conhecido do probe-worker.mjs). Depois do deploy, ativam sozinhos.
 // Cada teste cria centrais descartáveis próprias; nunca a do casal.
-import { describe, it } from 'node:test';
+import { after, describe, it  } from 'node:test';
+import { resolveContractTarget } from '../support/contract-target.mjs';
 import assert from 'node:assert/strict';
 
-const WORKER_URL =
-  process.env.WORKER_URL ?? 'https://central-do-casal-api.leoonardomudrek.workers.dev';
+const target = await resolveContractTarget();
+const WORKER_URL = target.url;
+after(() => target.close());
 
 async function call(path, { method = 'GET', token, body } = {}) {
   const res = await fetch(`${WORKER_URL}${path}`, {

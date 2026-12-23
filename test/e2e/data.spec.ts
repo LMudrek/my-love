@@ -87,7 +87,7 @@ test('Rodapé não mente sobre o sync', async ({ browser }) => {
   await pageB.route(
     // `*` no fim: a URL do sync carrega ?cid=<uuid> (correlation
     // id da fase Observability); sem ele a rota não intercepta.
-    '**/central-do-casal-api.leoonardomudrek.workers.dev/api/sync*',
+    '**/localhost:4200/api/sync*',
     (route) =>
       route.fulfill({
         status: 500,

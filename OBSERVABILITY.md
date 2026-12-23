@@ -29,7 +29,10 @@ válida sem escopo), `mcp_protocol_error`, `unauthorized` e
 após a janela de deprecação. A gestão de token MCP entra como
 `route=mcp_tokens` (o id da rota nunca vai para log/métrica).
 
-Volume estimado: ~2 mil requests/dia ≈ 2% das quotas free. Amostragem
+Volume estimado pós-fase CI sem consumir produção: uso do casal +
+sintético (~2 creates/run) — CI de PR não toca produção. Antes
+dessa fase, um dia de maratona gerou 145 runs com contrato/E2E
+contra produção e estourou a quota de leituras do D1. Amostragem
 de logs/traces em 100% de propósito (volume pequeno, sinal completo).
 
 ## Orçamento de quota do D1 (fase performance/quota)
@@ -72,8 +75,11 @@ GROUP BY outcome;
 
 ### Limpeza de centrais descartáveis (critério conservador)
 
-CI, contrato, E2E e sintético criam centrais descartáveis que nunca
-são apagadas. **Não há limpeza automática de centrais** — de
+Desde a fase CI sem consumir produção (21/12/2026), o gate de PR
+(contrato + E2E) roda contra Worker local e não cria mais central
+em produção; só o sintético pós-deploy/agendado cria (~2 creates
+por run, 4 runs agendados/dia + 1 por merge publicável). As
+centrais descartáveis acumuladas até aqui nunca são apagadas. **Não há limpeza automática de centrais** — de
 propósito: não dá para distinguir com certeza uma central real
 vazia/abandonada de uma de teste, e apagar dado de casal no pior
 caso é inaceitável. Com o índice + 304, o acúmulo não custa leitura;

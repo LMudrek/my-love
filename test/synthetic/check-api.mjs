@@ -33,7 +33,7 @@ export async function runApiCheck({ baseUrl, fetchFn }) {
       problems.push(`${method} ${path}: correlation id não ecoado (veio ${echoed ?? 'nada'})`);
     }
     const json = await res.json().catch(() => ({}));
-    return { status: res.status, json, etag: res.headers.get('etag') };
+    return { status: res.status, json, etag: res.headers.get('etag'), headers: res.headers };
   };
 
   try {
@@ -103,6 +103,58 @@ export async function runApiCheck({ baseUrl, fetchFn }) {
         problems.push(
           `pull condicional devolveu HTTP ${conditional.status}, esperado 304 (quota do D1 em risco)`,
         );
+      }
+      // Borda (fase CI sem consumir produção): estas provas só a
+      // produção dá — a borda pode enfraquecer o ETag ao comprimir
+      // (W/"v<n>") e o Worker tem de aceitar as duas formas; CORS e
+      // Origin do /mcp são conferidos no Worker publicado. O resto
+      // do contrato roda local no gate, sem tocar produção.
+      if (!/^(?:W\/)?"v\d+"$/.test(pulled.etag)) {
+        problems.push(`ETag fora do formato esperado: ${pulled.etag}`);
+      } else {
+        const strong = pulled.etag.replace(/^W\//, '');
+        const conditionalStrong = await call('/api/sync', {
+          token: joined.json.memberToken,
+          headers: { 'If-None-Match': strong },
+        });
+        if (conditionalStrong.status !== 304) {
+          problems.push(
+            `pull condicional com ETag forte devolveu HTTP ${conditionalStrong.status}, esperado 304`,
+          );
+        }
+      }
+      const evilPreflight = await call('/api/sync', {
+        method: 'OPTIONS',
+        headers: {
+          Origin: 'https://site-malicioso.example',
+          'Access-Control-Request-Method': 'PUT',
+          'Access-Control-Request-Headers': 'Authorization',
+        },
+      });
+      if (evilPreflight.headers.get('access-control-allow-origin')) {
+        problems.push('preflight de origem fora da allowlist recebeu Access-Control-Allow-Origin');
+      }
+      const goodPreflight = await call('/api/sync', {
+        method: 'OPTIONS',
+        headers: {
+          Origin: 'https://my-love-4kk.pages.dev',
+          'Access-Control-Request-Method': 'PUT',
+          'Access-Control-Request-Headers': 'Authorization',
+        },
+      });
+      if (
+        goodPreflight.headers.get('access-control-allow-origin') !==
+        'https://my-love-4kk.pages.dev'
+      ) {
+        problems.push('preflight da origem do app não ecoou Access-Control-Allow-Origin');
+      }
+      const evilMcp = await call('/mcp', {
+        method: 'POST',
+        headers: { Origin: 'https://site-malicioso.example' },
+        body: { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} },
+      });
+      if (evilMcp.status !== 403) {
+        problems.push(`Origin fora da allowlist no /mcp devolveu HTTP ${evilMcp.status}, esperado 403`);
       }
     }
 

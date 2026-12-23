@@ -6,7 +6,8 @@ import { createCentral } from './helpers/central';
 // O E2E fala com o Worker live: antes do deploy do endurecimento a
 // rota de gestão ainda não existe e o teste pula (mesmo padrão de
 // probe do contrato); depois do deploy ele prova o ciclo inteiro.
-const WORKER = 'https://central-do-casal-api.leoonardomudrek.workers.dev';
+// Worker local via proxy do serve.mjs (zero produção no E2E).
+const WORKER = 'http://localhost:4200';
 
 async function mcpResumo(token: string): Promise<number> {
   const res = await fetch(`${WORKER}/mcp`, {

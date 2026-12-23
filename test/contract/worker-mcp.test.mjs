@@ -12,12 +12,14 @@
 // comportamento atual direto. Mudança futura incompatível com o
 // publicado reintroduz sonda na mesma PR (ver TESTING.md), senão o CI
 // reprova contra produção antes do deploy e trava o merge.
-import { before, describe, it } from 'node:test';
+import { after, before, describe, it  } from 'node:test';
+import { resolveContractTarget } from '../support/contract-target.mjs';
 import assert from 'node:assert/strict';
 import { McpClient, expectStructured } from '../support/mcp-client.ts';
 
-const WORKER_URL =
-  process.env.WORKER_URL ?? 'https://central-do-casal-api.leoonardomudrek.workers.dev';
+const target = await resolveContractTarget();
+const WORKER_URL = target.url;
+after(() => target.close());
 
 const client = new McpClient(WORKER_URL);
 const rpc = (method, params, options) => client.rpc(method, params, options);

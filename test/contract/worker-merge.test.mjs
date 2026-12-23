@@ -6,11 +6,13 @@
 // Cada teste cria a sua própria central descartável no D1 live (volume
 // desprezível). Roda com `npm run test:contract` (e `npm test`).
 // WORKER_URL pode ser sobrescrito por env.
-import { describe, it, test } from 'node:test';
+import { after, describe, it, test  } from 'node:test';
+import { resolveContractTarget } from '../support/contract-target.mjs';
 import assert from 'node:assert/strict';
 
-const WORKER_URL =
-  process.env.WORKER_URL ?? 'https://central-do-casal-api.leoonardomudrek.workers.dev';
+const target = await resolveContractTarget();
+const WORKER_URL = target.url;
+after(() => target.close());
 
 // O Worker novo gera código de 8 caracteres (T23); o antigo, de 6.
 // O merge testado aqui existe nos dois Workers, então o helper aceita

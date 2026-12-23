@@ -131,12 +131,16 @@ describe('telemetria do cliente', () => {
 });
 
 describe('sintético de API (alerta em falha simulada)', () => {
-  function fakeResponse(status, json, correlationId) {
+  function fakeResponse(status, json, correlationId, extraHeaders = {}) {
     return {
       status,
       headers: {
         get: (name) =>
-          name === 'x-correlation-id' ? correlationId : name === 'etag' ? '"v1"' : null,
+          name === 'x-correlation-id'
+            ? correlationId
+            : name === 'etag'
+              ? '"v1"'
+              : (extraHeaders[name] ?? null),
       },
       json: async () => json,
     };
@@ -154,7 +158,16 @@ describe('sintético de API (alerta em falha simulada)', () => {
       if (url.includes('/api/mcp-tokens/') && opts.method === 'DELETE') {
         return fakeResponse(204, {}, corr);
       }
+      if (opts.method === 'OPTIONS') {
+        // Preflight: só a origem do app recebe ACAO ecoado.
+        const origin = opts.headers.Origin;
+        return fakeResponse(204, {}, corr, {
+          'access-control-allow-origin':
+            origin === 'https://my-love-4kk.pages.dev' ? origin : null,
+        });
+      }
       if (url.endsWith('/mcp')) {
+        if (opts.headers.Origin) return fakeResponse(403, {}, corr);
         const name = JSON.parse(opts.body).params.name;
         const auth = opts.headers.Authorization ?? '';
         if (!auth.includes('mcp_')) return fakeResponse(401, {}, corr);
